@@ -1,0 +1,13 @@
+node_modules
+build
+dist
+docs
+tmp
+.*
+!.github
+!.vscode
+!.gitignore
+!.gitmodules
+!.clang-format
+*.tsbuildinfo
+*.node

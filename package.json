@@ -1,0 +1,73 @@
+{
+	"name": "libgit2.node",
+	"version": "0.0.0",
+	"description": "JavaScript bindings for libgit2",
+	"author": "James Prevett <jp@jamespre.dev> (https://jamespre.dev)",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/james-pre/libgit2.node.git"
+	},
+	"funding": {
+		"type": "individual",
+		"url": "https://github.com/sponsors/james-pre"
+	},
+	"homepage": "https://github.com/james-pre/libgit2.node#readme",
+	"bugs": {
+		"url": "https://github.com/james-pre/libgit2.node/issues"
+	},
+	"license": "LGPL-3.0-or-later",
+	"type": "module",
+	"main": "lib/index.js",
+	"types": "lib/index.d.ts",
+	"exports": {
+		".": "./lib/index.js"
+	},
+	"keywords": [
+		"git",
+		"libgit2",
+		"native",
+		"bindings"
+	],
+	"files": [
+		"lib"
+	],
+	"binary": {
+		"napi_versions": [
+			10
+		]
+	},
+	"scripts": {
+		"format:check": "prettier --check .",
+		"format": "prettier --write .",
+		"lint": "tsc --noEmit && eslint lib",
+		"test": "echo 'No tests yet'",
+		"build": "bash ./scripts/build.sh",
+		"prepublishOnly": "bash ./scripts/build.sh"
+	},
+	"devDependencies": {
+		"@eslint/js": "^10.0.1",
+		"@types/node": "^26",
+		"cmake-js": "^8.0.0",
+		"eslint": "^10.1.0",
+		"globals": "^17.4.0",
+		"prettier": "^3.2.5",
+		"typedoc": "^0.28.19",
+		"typescript": "^6.0.0",
+		"typescript-eslint": "^8.58.0"
+	},
+	"prettier": {
+		"singleQuote": true,
+		"useTabs": true,
+		"trailingComma": "es5",
+		"tabWidth": 4,
+		"printWidth": 120,
+		"arrowParens": "avoid",
+		"experimentalOperatorPosition": "start"
+	},
+	"dependencies": {
+		"node-addon-api": "^8.7.0"
+	},
+	"allowScripts": {
+		"esbuild": true
+	}
+}
