@@ -97,4 +97,47 @@ suite('stash', () => {
 		assert.equal(readFileSync(join(path, 'a.txt'), 'utf8'), 'local\n');
 		assert.equal(repository.stashes().length, 1);
 	});
+
+	test('applies stash commits that are not in the stash list', () => {
+		const { path, repository } = createRepository();
+		commitFiles(repository, { 'a.txt': 'a\n' });
+
+		writeFile(path, 'a.txt', 'kept\n');
+		const kept = repository.stash({ message: 'Kept' });
+
+		writeFile(path, 'a.txt', 'changed\n');
+		writeFile(path, 'new.txt', 'untracked\n');
+		git(path, 'stash', 'push', '--include-untracked', '--message', 'Elsewhere');
+		const elsewhere = git(path, 'rev-parse', 'stash@{0}');
+		git(path, 'stash', 'drop');
+
+		assert.equal(existsSync(join(path, 'new.txt')), false);
+
+		repository.applyStash(elsewhere);
+		assert.equal(readFileSync(join(path, 'a.txt'), 'utf8'), 'changed\n');
+		assert.equal(readFileSync(join(path, 'new.txt'), 'utf8'), 'untracked\n');
+		assert.deepEqual(
+			repository.stashes().map(entry => entry.id),
+			[kept]
+		);
+		assert.equal(git(path, 'stash', 'list', '--format=%H'), kept);
+	});
+
+	test('applying a stash commit leaves no stash behind when it fails', () => {
+		const { path, repository } = createRepository();
+		commitFiles(repository, { 'a.txt': 'a\n' });
+
+		writeFile(path, 'a.txt', 'stashed\n');
+		const id = repository.stash();
+		repository.dropStash();
+		writeFile(path, 'a.txt', 'local\n');
+
+		assert.throws(() => repository.applyStash(id), { code: 'ECONFLICT' });
+		assert.equal(readFileSync(join(path, 'a.txt'), 'utf8'), 'local\n');
+		assert.equal(repository.getReference('refs/stash'), null);
+
+		assert.throws(() => repository.applyStash('HEAD'), { message: "'HEAD' is not a stash commit" });
+		assert.throws(() => repository.applyStash(true), { name: 'TypeError' });
+		assert.equal(repository.getReference('refs/stash'), null);
+	});
 });

@@ -282,9 +282,10 @@ export declare class Repository {
 	stashes(): StashEntry[];
 
 	/**
-	 * Applies a stash entry, which defaults to the most recent, keeping it in the stash
+	 * Applies a stash entry by position, which defaults to the most recent, keeping it in the stash.
+	 * A revision is applied as a stash commit, which need not be in the stash list.
 	 */
-	applyStash(index?: number, options?: ApplyStashOptions): void;
+	applyStash(stash?: number | string, options?: ApplyStashOptions): void;
 
 	/**
 	 * Applies a stash entry, which defaults to the most recent, and removes it from the stash

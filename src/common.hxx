@@ -36,6 +36,7 @@ using Object = std::unique_ptr<git_object, Deleter<git_object_free>>;
 using Patch = std::unique_ptr<git_patch, Deleter<git_patch_free>>;
 using Rebase = std::unique_ptr<git_rebase, Deleter<git_rebase_free>>;
 using Reference = std::unique_ptr<git_reference, Deleter<git_reference_free>>;
+using Reflog = std::unique_ptr<git_reflog, Deleter<git_reflog_free>>;
 using ReferenceIterator = std::unique_ptr<git_reference_iterator, Deleter<git_reference_iterator_free>>;
 using Remote = std::unique_ptr<git_remote, Deleter<git_remote_free>>;
 using Repository = std::unique_ptr<git_repository, Deleter<git_repository_free>>;
@@ -43,6 +44,7 @@ using Revwalk = std::unique_ptr<git_revwalk, Deleter<git_revwalk_free>>;
 using Signature = std::unique_ptr<git_signature, Deleter<git_signature_free>>;
 using StatusList = std::unique_ptr<git_status_list, Deleter<git_status_list_free>>;
 using Submodule = std::unique_ptr<git_submodule, Deleter<git_submodule_free>>;
+using Transaction = std::unique_ptr<git_transaction, Deleter<git_transaction_free>>;
 using Worktree = std::unique_ptr<git_worktree, Deleter<git_worktree_free>>;
 } // namespace handle
 
