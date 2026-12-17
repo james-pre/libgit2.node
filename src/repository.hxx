@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common.hxx"
+#include "async.hxx"
 
 /** Holds one libgit2 init reference for as long as it lives. */
 struct LibraryReference {
@@ -28,9 +28,13 @@ class Repository final : public ObjectWrap<Repository> {
   private:
 	LibraryReference library;
 	handle::Repository repository;
+	unsigned int openFlags = 0;
 
 	/** The open repository, throwing if it was closed. */
 	git_repository *get(const Napi::Env &env) const;
+
+	/** Where async work reopens this repository. */
+	RepositoryLocation location(const Napi::Env &env) const;
 
 	static Napi::Value initialize(const CallbackInfo &info);
 	static Napi::Value clone(const CallbackInfo &info);
@@ -43,6 +47,7 @@ class Repository final : public ObjectWrap<Repository> {
 	Napi::Value getIsHeadDetached(const CallbackInfo &info);
 	Napi::Value getIsHeadUnborn(const CallbackInfo &info);
 	Napi::Value getState(const CallbackInfo &info);
+	Napi::Value getIsWorktree(const CallbackInfo &info);
 	Napi::Value close(const CallbackInfo &info);
 
 	Napi::Value revparse(const CallbackInfo &info);
@@ -84,4 +89,33 @@ class Repository final : public ObjectWrap<Repository> {
 	Napi::Value setConfig(const CallbackInfo &info);
 	Napi::Value deleteConfig(const CallbackInfo &info);
 	Napi::Value defaultSignature(const CallbackInfo &info);
+
+	Napi::Value stash(const CallbackInfo &info);
+	Napi::Value stashes(const CallbackInfo &info);
+	Napi::Value applyStash(const CallbackInfo &info);
+	Napi::Value popStash(const CallbackInfo &info);
+	Napi::Value dropStash(const CallbackInfo &info);
+
+	Napi::Value blame(const CallbackInfo &info);
+
+	Napi::Value rebase(const CallbackInfo &info);
+	Napi::Value continueRebase(const CallbackInfo &info);
+	Napi::Value abortRebase(const CallbackInfo &info);
+	Napi::Value cherryPick(const CallbackInfo &info);
+
+	Napi::Value submodules(const CallbackInfo &info);
+	Napi::Value getSubmodule(const CallbackInfo &info);
+	Napi::Value addSubmodule(const CallbackInfo &info);
+	Napi::Value initSubmodule(const CallbackInfo &info);
+	Napi::Value syncSubmodule(const CallbackInfo &info);
+	Napi::Value updateSubmodule(const CallbackInfo &info);
+	Napi::Value openSubmodule(const CallbackInfo &info);
+
+	Napi::Value worktrees(const CallbackInfo &info);
+	Napi::Value getWorktree(const CallbackInfo &info);
+	Napi::Value addWorktree(const CallbackInfo &info);
+	Napi::Value lockWorktree(const CallbackInfo &info);
+	Napi::Value unlockWorktree(const CallbackInfo &info);
+	Napi::Value pruneWorktree(const CallbackInfo &info);
+	Napi::Value openWorktree(const CallbackInfo &info);
 };

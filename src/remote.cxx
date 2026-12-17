@@ -1,5 +1,6 @@
 #include "repository.hxx"
 
+#include "async.hxx"
 #include "callbacks.hxx"
 #include "js-data.hxx"
 
@@ -105,47 +106,83 @@ Value Repository::setRemoteUrl(const CallbackInfo &info) {
 Value Repository::fetch(const CallbackInfo &info) {
 	Napi::Env env = info.Env();
 
-	std::string name = s::argument(info, 0, "remote", s::string().optional()).value_or("origin");
-	FetchOptions options = s::argument(info, 1, s::object<FetchOptions>().orEmpty());
+	return settle(env, [&] {
+		std::string name = s::argument(info, 0, "remote", s::string().optional()).value_or("origin");
+		FetchOptions options = s::argument(info, 1, s::object<FetchOptions>().orEmpty());
 
-	handle::Remote remote = lookupRemote(env, get(env), name);
+		auto callbacks = std::make_unique<RemoteCallbacks>(env, options);
+		RemoteCallbacks *bridge = callbacks.get();
 
-	git_fetch_options fetch = GIT_FETCH_OPTIONS_INIT;
+		return GitTask::start(
+			env,
+			[location = location(env), name, options = std::move(options), bridge] {
+				handle::Repository repository;
+				int result = location.open(repository);
 
-	if (options.prune)
-		fetch.prune = *options.prune ? GIT_FETCH_PRUNE : GIT_FETCH_NO_PRUNE;
+				handle::Remote remote;
 
-	if (options.tags)
-		fetch.download_tags = *options.tags;
+				if (result >= 0)
+					result = git_remote_lookup(std::out_ptr(remote), repository.get(), name.c_str());
 
-	if (options.depth)
-		fetch.depth = static_cast<int>(*options.depth);
+				if (result < 0)
+					return result;
 
-	RemoteCallbacks callbacks(env, options);
-	callbacks.apply(fetch.callbacks);
+				git_fetch_options fetch = GIT_FETCH_OPTIONS_INIT;
 
-	StringArray refspecs(options.refspecs);
+				if (options.prune)
+					fetch.prune = *options.prune ? GIT_FETCH_PRUNE : GIT_FETCH_NO_PRUNE;
 
-	callbacks.check(git_remote_fetch(remote.get(), refspecs.empty() ? nullptr : refspecs.get(), &fetch, nullptr));
+				if (options.tags)
+					fetch.download_tags = *options.tags;
 
-	return env.Undefined();
+				if (options.depth)
+					fetch.depth = static_cast<int>(*options.depth);
+
+				bridge->apply(fetch.callbacks);
+
+				StringArray refspecs(options.refspecs);
+
+				return git_remote_fetch(remote.get(), refspecs.empty() ? nullptr : refspecs.get(), &fetch, nullptr);
+			},
+			[](const Napi::Env &env) -> Napi::Value { return env.Undefined(); },
+			std::move(callbacks)
+		);
+	});
 }
 
 Value Repository::push(const CallbackInfo &info) {
 	Napi::Env env = info.Env();
 
-	std::string name = s::argument(info, 0, "remote", s::string());
-	StringArray refspecs(s::argument(info, 1, "refspecs", s::array(s::string())));
-	PushOptions options = s::argument(info, 2, s::object<PushOptions>().orEmpty());
+	return settle(env, [&] {
+		std::string name = s::argument(info, 0, "remote", s::string());
+		std::vector<std::string> refspecs = s::argument(info, 1, "refspecs", s::array(s::string()));
+		PushOptions options = s::argument(info, 2, s::object<PushOptions>().orEmpty());
 
-	handle::Remote remote = lookupRemote(env, get(env), name);
+		auto callbacks = std::make_unique<RemoteCallbacks>(env, options);
+		RemoteCallbacks *bridge = callbacks.get();
 
-	git_push_options push = GIT_PUSH_OPTIONS_INIT;
+		return GitTask::start(
+			env,
+			[location = location(env), name, refspecs = std::move(refspecs), bridge] {
+				handle::Repository repository;
+				int result = location.open(repository);
 
-	RemoteCallbacks callbacks(env, options);
-	callbacks.apply(push.callbacks);
+				handle::Remote remote;
 
-	callbacks.check(git_remote_push(remote.get(), refspecs.get(), &push));
+				if (result >= 0)
+					result = git_remote_lookup(std::out_ptr(remote), repository.get(), name.c_str());
 
-	return env.Undefined();
+				if (result < 0)
+					return result;
+
+				git_push_options push = GIT_PUSH_OPTIONS_INIT;
+				bridge->apply(push.callbacks);
+
+				StringArray array(refspecs);
+				return git_remote_push(remote.get(), array.get(), &push);
+			},
+			[](const Napi::Env &env) -> Napi::Value { return env.Undefined(); },
+			std::move(callbacks)
+		);
+	});
 }

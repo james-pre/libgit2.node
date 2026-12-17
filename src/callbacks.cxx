@@ -2,6 +2,8 @@
 
 #include "js-data.hxx"
 
+#include <git2/sys/errors.h>
+
 enum class CredentialKind { userpass, sshAgent, sshKey, sshMemory, username, systemDefault };
 
 struct Credential {
@@ -35,26 +37,109 @@ static constexpr CredentialTypeName CredentialTypes[] = {
 	{"ssh-memory", GIT_CREDENTIAL_SSH_MEMORY},
 };
 
+static FunctionReference persist(const std::optional<Function> &function) {
+	return function ? Persistent(*function) : FunctionReference();
+}
+
+RemoteCallbacks::RemoteCallbacks(
+	const Env &env,
+	const std::optional<Function> &onCredentials,
+	const std::optional<Function> &onProgress,
+	const std::optional<Function> &onSidebandProgress
+)
+	: onCredentials(persist(onCredentials)), onProgress(persist(onProgress)),
+	  onSidebandProgress(persist(onSidebandProgress)) {
+	if (onCredentials || onProgress || onSidebandProgress)
+		bridge = Bridge::New(env, "libgit2.node remote callbacks", 0, 1, this);
+}
+
+void RemoteCallbacks::runCall(Napi::Env env, Function, RemoteCallbacks *, Call *call) {
+	if (env)
+		call->function(env);
+
+	if (call->done)
+		call->done->set_value();
+
+	delete call;
+}
+
+bool RemoteCallbacks::callBlocking(std::function<void(Napi::Env)> function) {
+	if (!bridge)
+		return false;
+
+	std::promise<void> done;
+	std::future<void> finished = done.get_future();
+	Call *call = new Call{std::move(function), &done};
+
+	if (bridge->BlockingCall(call) != napi_ok) {
+		delete call;
+		return false;
+	}
+
+	finished.wait();
+	return true;
+}
+
+void RemoteCallbacks::callNonBlocking(std::function<void(Napi::Env)> function) {
+	if (!bridge)
+		return;
+
+	Call *call = new Call{std::move(function), nullptr};
+
+	if (bridge->NonBlockingCall(call) != napi_ok)
+		delete call;
+}
+
+void RemoteCallbacks::guard(const Napi::Env &env, const std::function<void()> &callback) {
+	if (failed)
+		return;
+
+	HandleScope scope(env);
+
+	try {
+		callback();
+		return;
+	} catch (const Error &error) {
+		thrown = Reference<Value>::New(error.Value(), 1);
+	} catch (const std::exception &error) {
+		thrown = Reference<Value>::New(Error::New(env, error.what()).Value(), 1);
+	}
+
+	failed = true;
+}
+
 void RemoteCallbacks::apply(git_remote_callbacks &callbacks) {
 	callbacks.payload = this;
 	callbacks.push_update_reference = pushUpdateReference;
 
-	if (onCredentials)
+	if (!onCredentials.IsEmpty())
 		callbacks.credentials = credentials;
 
-	if (onProgress)
+	if (!onProgress.IsEmpty())
 		callbacks.transfer_progress = transferProgress;
 
-	if (onSidebandProgress)
+	if (!onSidebandProgress.IsEmpty())
 		callbacks.sideband_progress = sidebandProgress;
 }
 
-void RemoteCallbacks::check(int result) {
-	if (error)
-		throw *error;
+void RemoteCallbacks::flush() {
+	callBlocking([](Napi::Env) {});
+}
 
-	::check(env, result);
+void RemoteCallbacks::release() {
+	if (!bridge)
+		return;
 
+	bridge->Release();
+	bridge.reset();
+}
+
+void RemoteCallbacks::rethrow() {
+	if (thrown)
+		throw Error(thrown->Env(), thrown->Value());
+}
+
+void RemoteCallbacks::checkRejections(const Env &env) {
 	if (rejections.empty())
 		return;
 
@@ -66,26 +151,11 @@ void RemoteCallbacks::check(int result) {
 	throw Error::New(env, message);
 }
 
-template <typename Callback> int RemoteCallbacks::guard(Callback &&callback) {
-	if (error)
-		return GIT_EUSER;
-
-	try {
-		HandleScope scope(env);
-		return callback();
-	} catch (const Error &thrown) {
-		error = thrown;
-	} catch (const std::exception &thrown) {
-		error = Error::New(env, thrown.what());
-	}
-
-	return GIT_EUSER;
-}
-
 int RemoteCallbacks::createCredential(
+	const Napi::Env &env,
 	git_credential **out,
-	const char *url,
-	const char *username,
+	const std::string &url,
+	const std::optional<std::string> &username,
 	unsigned int allowed
 ) {
 	Array allowedTypes = Array::New(env);
@@ -95,7 +165,9 @@ int RemoteCallbacks::createCredential(
 			allowedTypes.Set(allowedTypes.Length(), String::New(env, std::string(entry.name)));
 	}
 
-	Value returned = onCredentials->Call({String::New(env, url), fromNullableString(env, username), allowedTypes});
+	Value returned = onCredentials.Call(
+		{String::New(env, url), username ? Value(String::New(env, *username)) : env.Null(), allowedTypes}
+	);
 
 	if (returned.IsUndefined() || returned.IsNull())
 		return GIT_PASSTHROUGH;
@@ -153,34 +225,75 @@ int RemoteCallbacks::credentials(
 	void *payload
 ) {
 	RemoteCallbacks *self = static_cast<RemoteCallbacks *>(payload);
-	return self->guard([&] { return self->createCredential(out, url, username, allowed); });
+
+	if (self->failed)
+		return GIT_EUSER;
+
+	std::string urlCopy = url;
+	std::optional<std::string> usernameCopy = username ? std::optional<std::string>(username) : std::nullopt;
+	git_credential *credential = nullptr;
+	int result = GIT_EUSER;
+
+	bool ran = self->callBlocking([&](Napi::Env env) {
+		self->guard(env, [&] {
+			result = self->createCredential(env, &credential, urlCopy, usernameCopy, allowed);
+
+			if (result < 0 && result != GIT_PASSTHROUGH)
+				self->credentialFailure = captureFailure(result);
+		});
+	});
+
+	if (!ran || self->failed)
+		return GIT_EUSER;
+
+	if (result < 0 && self->credentialFailure)
+		git_error_set_str(self->credentialFailure->errorClass, self->credentialFailure->message.c_str());
+
+	if (result == 0)
+		*out = credential;
+
+	return result;
 }
 
 int RemoteCallbacks::transferProgress(const git_indexer_progress *progress, void *payload) {
 	RemoteCallbacks *self = static_cast<RemoteCallbacks *>(payload);
 
-	return self->guard([&] {
-		Object data = Object::New(self->env);
-		data.Set("totalObjects", progress->total_objects);
-		data.Set("indexedObjects", progress->indexed_objects);
-		data.Set("receivedObjects", progress->received_objects);
-		data.Set("localObjects", progress->local_objects);
-		data.Set("totalDeltas", progress->total_deltas);
-		data.Set("indexedDeltas", progress->indexed_deltas);
-		data.Set("receivedBytes", static_cast<double>(progress->received_bytes));
+	if (self->failed)
+		return GIT_EUSER;
 
-		self->onProgress->Call({data});
-		return 0;
+	git_indexer_progress copy = *progress;
+
+	self->callNonBlocking([self, copy](Napi::Env env) {
+		self->guard(env, [&] {
+			Object data = Object::New(env);
+			data.Set("totalObjects", copy.total_objects);
+			data.Set("indexedObjects", copy.indexed_objects);
+			data.Set("receivedObjects", copy.received_objects);
+			data.Set("localObjects", copy.local_objects);
+			data.Set("totalDeltas", copy.total_deltas);
+			data.Set("indexedDeltas", copy.indexed_deltas);
+			data.Set("receivedBytes", static_cast<double>(copy.received_bytes));
+
+			self->onProgress.Call({data});
+		});
 	});
+
+	return 0;
 }
 
 int RemoteCallbacks::sidebandProgress(const char *text, int length, void *payload) {
 	RemoteCallbacks *self = static_cast<RemoteCallbacks *>(payload);
 
-	return self->guard([&] {
-		self->onSidebandProgress->Call({String::New(self->env, text, static_cast<std::size_t>(length))});
-		return 0;
+	if (self->failed)
+		return GIT_EUSER;
+
+	std::string copy(text, static_cast<std::size_t>(length));
+
+	self->callNonBlocking([self, copy](Napi::Env env) {
+		self->guard(env, [&] { self->onSidebandProgress.Call({String::New(env, copy)}); });
 	});
+
+	return 0;
 }
 
 int RemoteCallbacks::pushUpdateReference(const char *name, const char *status, void *payload) {

@@ -25,6 +25,17 @@ Value fromOid(const Env &env, const git_oid *oid);
 std::string_view objectTypeName(git_object_t type);
 std::string_view repositoryStateName(int state);
 
+/** A signature copied out of libgit2, so it can cross threads. */
+struct SignatureData {
+	std::string name;
+	std::string email;
+	git_time_t time;
+	int offset;
+};
+
+std::optional<SignatureData> copySignature(const git_signature *signature);
+Value fromSignatureData(const Env &env, const std::optional<SignatureData> &signature);
+
 Object fromSignature(const Env &env, const git_signature *signature);
 Object fromCommit(const Env &env, git_commit *commit);
 Object fromTreeEntry(const Env &env, const git_tree_entry *entry);

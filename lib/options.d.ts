@@ -231,3 +231,130 @@ export interface SetRemoteUrlOptions {
 	 */
 	push?: boolean;
 }
+
+export interface StashOptions {
+	message?: string;
+	/**
+	 * Defaults to the configured `user.name` and `user.email`
+	 */
+	stasher?: SignatureInit;
+	/**
+	 * Leave staged changes in the index
+	 */
+	keepIndex?: boolean;
+	includeUntracked?: boolean;
+	includeIgnored?: boolean;
+}
+
+export interface ApplyStashOptions {
+	/**
+	 * Restore which changes were staged, instead of leaving every change unstaged
+	 */
+	reinstateIndex?: boolean;
+}
+
+export interface BlameOptions {
+	/**
+	 * The newest revision to blame. Defaults to HEAD.
+	 */
+	from?: string;
+	/**
+	 * The oldest revision to consider; lines older than it are attributed to it
+	 */
+	to?: string;
+	/**
+	 * The first line to blame, counted from 1
+	 */
+	startLine?: number;
+	/**
+	 * The last line to blame, counted from 1
+	 */
+	endLine?: number;
+	firstParent?: boolean;
+	ignoreWhitespace?: boolean;
+	/**
+	 * Map names and emails through the repository's mailmap
+	 */
+	useMailmap?: boolean;
+}
+
+export interface RebaseOptions {
+	/**
+	 * Replay the commits onto this revision instead of `upstream`
+	 */
+	onto?: string;
+	/**
+	 * The local branch to rebase. Defaults to the current branch.
+	 */
+	branch?: string;
+	/**
+	 * Defaults to the configured `user.name` and `user.email`
+	 */
+	committer?: SignatureInit;
+}
+
+export interface ContinueRebaseOptions {
+	/**
+	 * Defaults to the configured `user.name` and `user.email`
+	 */
+	committer?: SignatureInit;
+}
+
+export interface CherryPickOptions {
+	/**
+	 * The parent to diff against when picking a merge commit, counted from 1
+	 */
+	mainline?: number;
+	/**
+	 * Commit the result when there are no conflicts. Defaults to true.
+	 */
+	commit?: boolean;
+	/**
+	 * Defaults to the configured `user.name` and `user.email`
+	 */
+	committer?: SignatureInit;
+}
+
+export interface AddSubmoduleOptions extends RemoteCallbacks {
+	/**
+	 * Store the submodule's git directory in the parent's `.git/modules` and link to it. Defaults to true.
+	 */
+	gitlink?: boolean;
+}
+
+export interface InitSubmoduleOptions {
+	/**
+	 * Overwrite a URL already in the repository's configuration
+	 */
+	overwrite?: boolean;
+}
+
+export interface UpdateSubmoduleOptions extends RemoteCallbacks {
+	/**
+	 * Initialize the submodule first if it is not initialized
+	 */
+	init?: boolean;
+}
+
+export interface AddWorktreeOptions {
+	/**
+	 * An existing local branch to check out, instead of creating a branch named after the worktree from HEAD
+	 */
+	branch?: string;
+	lock?: boolean;
+}
+
+export interface PruneWorktreeOptions {
+	/**
+	 * Prune the worktree even if it is valid
+	 */
+	valid?: boolean;
+	/**
+	 * Prune the worktree even if it is locked
+	 */
+	locked?: boolean;
+	/**
+	 * Also delete the worktree's working directory
+	 */
+	workingTree?: boolean;
+}

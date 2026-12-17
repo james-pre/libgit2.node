@@ -98,19 +98,62 @@ static std::string_view errorClass(int klass) {
 	}
 }
 
+GitFailure captureFailure(int code) {
+	const git_error *last = git_error_last();
+	bool hasMessage = last && last->message && *last->message;
+
+	return {
+		code,
+		hasMessage ? last->message : "libgit2 failed with " + std::to_string(code),
+		last ? last->klass : GIT_ERROR_NONE,
+	};
+}
+
+Error createError(const Env &env, const GitFailure &failure) {
+	Error error = Error::New(env, failure.message);
+	error.Set("code", String::New(env, std::string(errorCode(failure.code))));
+	error.Set("errorClass", String::New(env, std::string(errorClass(failure.errorClass))));
+	return error;
+}
+
 void check(const Env &env, int result) {
 	if (result >= 0)
 		return;
 
-	const git_error *last = git_error_last();
+	throw createError(env, captureFailure(result));
+}
 
-	bool hasMessage = last && last->message && *last->message;
+handle::Index repositoryIndex(const Env &env, git_repository *repository) {
+	handle::Index index;
+	check(env, git_repository_index(std::out_ptr(index), repository));
+	check(env, git_index_read(index.get(), 0));
+	return index;
+}
 
-	Error error = Error::New(env, hasMessage ? last->message : "libgit2 failed with " + std::to_string(result));
-	error.Set("code", String::New(env, std::string(errorCode(result))));
-	error.Set("errorClass", String::New(env, std::string(errorClass(last ? last->klass : GIT_ERROR_NONE))));
+std::vector<std::string> conflictPaths(const Env &env, git_index *index) {
+	std::vector<std::string> paths;
 
-	throw error;
+	if (!git_index_has_conflicts(index))
+		return paths;
+
+	handle::IndexConflictIterator iterator;
+	check(env, git_index_conflict_iterator_new(std::out_ptr(iterator), index));
+
+	const git_index_entry *ancestor, *ours, *theirs;
+
+	while (true) {
+		int status = git_index_conflict_next(&ancestor, &ours, &theirs, iterator.get());
+
+		if (status == GIT_ITEROVER)
+			break;
+
+		check(env, status);
+
+		const git_index_entry *entry = ours ? ours : theirs ? theirs : ancestor;
+		paths.emplace_back(entry->path);
+	}
+
+	return paths;
 }
 
 std::string oidString(const git_oid *oid) {

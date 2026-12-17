@@ -38,6 +38,7 @@ void Repository::Init(const Napi::Env &env, Object &exports) {
 			InstanceAccessor("isHeadDetached", &Repository::getIsHeadDetached, nullptr),
 			InstanceAccessor("isHeadUnborn", &Repository::getIsHeadUnborn, nullptr),
 			InstanceAccessor("state", &Repository::getState, nullptr),
+			InstanceAccessor("isWorktree", &Repository::getIsWorktree, nullptr),
 			InstanceMethod("close", &Repository::close),
 
 			InstanceMethod("revparse", &Repository::revparse),
@@ -79,6 +80,35 @@ void Repository::Init(const Napi::Env &env, Object &exports) {
 			InstanceMethod("setConfig", &Repository::setConfig),
 			InstanceMethod("deleteConfig", &Repository::deleteConfig),
 			InstanceMethod("defaultSignature", &Repository::defaultSignature),
+
+			InstanceMethod("stash", &Repository::stash),
+			InstanceMethod("stashes", &Repository::stashes),
+			InstanceMethod("applyStash", &Repository::applyStash),
+			InstanceMethod("popStash", &Repository::popStash),
+			InstanceMethod("dropStash", &Repository::dropStash),
+
+			InstanceMethod("blame", &Repository::blame),
+
+			InstanceMethod("rebase", &Repository::rebase),
+			InstanceMethod("continueRebase", &Repository::continueRebase),
+			InstanceMethod("abortRebase", &Repository::abortRebase),
+			InstanceMethod("cherryPick", &Repository::cherryPick),
+
+			InstanceMethod("submodules", &Repository::submodules),
+			InstanceMethod("getSubmodule", &Repository::getSubmodule),
+			InstanceMethod("addSubmodule", &Repository::addSubmodule),
+			InstanceMethod("initSubmodule", &Repository::initSubmodule),
+			InstanceMethod("syncSubmodule", &Repository::syncSubmodule),
+			InstanceMethod("updateSubmodule", &Repository::updateSubmodule),
+			InstanceMethod("openSubmodule", &Repository::openSubmodule),
+
+			InstanceMethod("worktrees", &Repository::worktrees),
+			InstanceMethod("getWorktree", &Repository::getWorktree),
+			InstanceMethod("addWorktree", &Repository::addWorktree),
+			InstanceMethod("lockWorktree", &Repository::lockWorktree),
+			InstanceMethod("unlockWorktree", &Repository::unlockWorktree),
+			InstanceMethod("pruneWorktree", &Repository::pruneWorktree),
+			InstanceMethod("openWorktree", &Repository::openWorktree),
 		}
 	);
 
@@ -111,6 +141,8 @@ Repository::Repository(const CallbackInfo &info) : ObjectWrap<Repository>(info) 
 	if (options.bare)
 		flags |= GIT_REPOSITORY_OPEN_BARE;
 
+	openFlags = flags & GIT_REPOSITORY_OPEN_BARE;
+
 	check(env, git_repository_open_ext(std::out_ptr(repository), path.c_str(), flags, nullptr));
 }
 
@@ -119,6 +151,10 @@ git_repository *Repository::get(const Napi::Env &env) const {
 		throw Error::New(env, "Repository is closed");
 
 	return repository.get();
+}
+
+RepositoryLocation Repository::location(const Napi::Env &env) const {
+	return {git_repository_path(get(env)), openFlags};
 }
 
 Value Repository::initialize(const CallbackInfo &info) {
@@ -145,26 +181,35 @@ Value Repository::initialize(const CallbackInfo &info) {
 Value Repository::clone(const CallbackInfo &info) {
 	Napi::Env env = info.Env();
 
-	std::string url = s::argument(info, 0, "url", s::string());
-	std::string path = s::argument(info, 1, "path", s::string());
-	CloneOptions options = s::argument(info, 2, s::object<CloneOptions>().orEmpty());
+	return settle(env, [&] {
+		std::string url = s::argument(info, 0, "url", s::string());
+		std::string path = s::argument(info, 1, "path", s::string());
+		CloneOptions options = s::argument(info, 2, s::object<CloneOptions>().orEmpty());
 
-	git_clone_options clone = GIT_CLONE_OPTIONS_INIT;
-	clone.bare = options.bare;
+		auto callbacks = std::make_unique<RemoteCallbacks>(env, options);
+		RemoteCallbacks *bridge = callbacks.get();
+		auto cloned = std::make_shared<handle::Repository>();
 
-	if (options.branch)
-		clone.checkout_branch = options.branch->c_str();
+		return GitTask::start(
+			env,
+			[url, path, bare = options.bare, branch = options.branch, depth = options.depth, bridge, cloned] {
+				git_clone_options clone = GIT_CLONE_OPTIONS_INIT;
+				clone.bare = bare;
 
-	if (options.depth)
-		clone.fetch_opts.depth = static_cast<int>(*options.depth);
+				if (branch)
+					clone.checkout_branch = branch->c_str();
 
-	RemoteCallbacks callbacks(env, options);
-	callbacks.apply(clone.fetch_opts.callbacks);
+				if (depth)
+					clone.fetch_opts.depth = static_cast<int>(*depth);
 
-	handle::Repository repository;
-	callbacks.check(git_clone(std::out_ptr(repository), url.c_str(), path.c_str(), &clone));
+				bridge->apply(clone.fetch_opts.callbacks);
 
-	return wrap(env, std::move(repository));
+				return git_clone(std::out_ptr(*cloned), url.c_str(), path.c_str(), &clone);
+			},
+			[cloned](const Napi::Env &env) -> Napi::Value { return wrap(env, std::move(*cloned)); },
+			std::move(callbacks)
+		);
+	});
 }
 
 Value Repository::discover(const CallbackInfo &info) {
@@ -227,6 +272,11 @@ Value Repository::getIsHeadUnborn(const CallbackInfo &info) {
 Value Repository::getState(const CallbackInfo &info) {
 	Napi::Env env = info.Env();
 	return String::New(env, std::string(repositoryStateName(git_repository_state(get(env)))));
+}
+
+Value Repository::getIsWorktree(const CallbackInfo &info) {
+	Napi::Env env = info.Env();
+	return Boolean::New(env, git_repository_is_worktree(get(env)) == 1);
 }
 
 Value Repository::close(const CallbackInfo &info) {

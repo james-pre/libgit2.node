@@ -161,6 +161,114 @@ export interface Remote {
 	pushRefspecs: string[];
 }
 
+export interface BlameHunk {
+	/**
+	 * The number of lines in the hunk
+	 */
+	lines: number;
+	/**
+	 * The first line of the hunk in the blamed version of the file, counted from 1
+	 */
+	startLine: number;
+	/**
+	 * The commit that last changed the lines
+	 */
+	commit: string;
+	author: Signature | null;
+	committer: Signature | null;
+	/**
+	 * The first line of the hunk in `originalPath` at `originalCommit`, counted from 1
+	 */
+	originalStartLine: number;
+	originalCommit: string;
+	/**
+	 * The path of the file in `originalCommit`, which differs after a rename
+	 */
+	originalPath: string;
+	originalAuthor: Signature | null;
+	originalCommitter: Signature | null;
+	/**
+	 * Whether the lines were traced back to the oldest commit considered, either the root or `BlameOptions.to`
+	 */
+	boundary: boolean;
+}
+
+export interface StashEntry {
+	/**
+	 * The position in the stash list, where 0 is the most recent
+	 */
+	index: number;
+	message: string;
+	id: string;
+}
+
+export interface RebaseResult {
+	/**
+	 * `conflicted` leaves the rebase in progress, to resume with `continueRebase` once the conflicts are resolved and staged
+	 */
+	status: 'completed' | 'conflicted';
+	/**
+	 * The ids of the commits created by this call
+	 */
+	commits: string[];
+	conflicts: string[];
+}
+
+export interface CherryPickResult {
+	/**
+	 * The new commit, or null when there were conflicts or `CherryPickOptions.commit` was false
+	 */
+	commit: Commit | null;
+	conflicts: string[];
+}
+
+export type SubmoduleStatus =
+	| 'in-head'
+	| 'in-index'
+	| 'in-config'
+	| 'in-workdir'
+	| 'index-added'
+	| 'index-deleted'
+	| 'index-modified'
+	| 'workdir-uninitialized'
+	| 'workdir-added'
+	| 'workdir-deleted'
+	| 'workdir-modified'
+	| 'workdir-index-modified'
+	| 'workdir-workdir-modified'
+	| 'workdir-untracked';
+
+export interface Submodule {
+	name: string;
+	path: string;
+	url: string | null;
+	branch: string | null;
+	/**
+	 * The commit recorded for the submodule in HEAD
+	 */
+	headId: string | null;
+	/**
+	 * The commit recorded for the submodule in the index
+	 */
+	indexId: string | null;
+	/**
+	 * The commit checked out in the submodule's working directory
+	 */
+	workdirId: string | null;
+	status: SubmoduleStatus[];
+}
+
+export interface Worktree {
+	name: string;
+	path: string;
+	locked: boolean;
+	lockReason: string | null;
+	/**
+	 * Whether the worktree's directories still exist and are consistent
+	 */
+	valid: boolean;
+}
+
 export type CredentialType =
 	| 'userpass'
 	| 'ssh-key'

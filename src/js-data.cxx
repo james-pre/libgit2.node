@@ -106,6 +106,25 @@ Object fromSignature(const Env &env, const git_signature *signature) {
 	return result;
 }
 
+std::optional<SignatureData> copySignature(const git_signature *signature) {
+	if (!signature)
+		return std::nullopt;
+
+	return SignatureData{signature->name, signature->email, signature->when.time, signature->when.offset};
+}
+
+Value fromSignatureData(const Env &env, const std::optional<SignatureData> &signature) {
+	if (!signature)
+		return env.Null();
+
+	Object result = Object::New(env);
+	result.Set("name", signature->name);
+	result.Set("email", signature->email);
+	result.Set("time", Date::New(env, static_cast<double>(signature->time) * 1000));
+	result.Set("offset", signature->offset);
+	return result;
+}
+
 Object fromCommit(const Env &env, git_commit *commit) {
 	Object result = Object::New(env);
 

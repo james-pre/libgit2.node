@@ -43,12 +43,6 @@ struct MergeOptions {
 	)]] FastForward fastForward = FastForward::allow;
 };
 
-static handle::Index repositoryIndex(const Env &env, git_repository *repository) {
-	handle::Index index;
-	check(env, git_repository_index(std::out_ptr(index), repository));
-	return index;
-}
-
 Value Repository::status(const CallbackInfo &info) {
 	Napi::Env env = info.Env();
 
@@ -157,8 +151,11 @@ Value Repository::commit(const CallbackInfo &info) {
 		check(env, parentStatus);
 
 	bool merging = false;
+	int state = git_repository_state(repository);
+	bool picking =
+		parentReference == "HEAD" && (state == GIT_REPOSITORY_STATE_CHERRYPICK || state == GIT_REPOSITORY_STATE_REVERT);
 
-	if (parentReference == "HEAD" && git_repository_state(repository) == GIT_REPOSITORY_STATE_MERGE) {
+	if (parentReference == "HEAD" && state == GIT_REPOSITORY_STATE_MERGE) {
 		int status = git_repository_mergehead_foreach(repository, collectMergeHead, &parentIds);
 
 		if (status != GIT_ENOTFOUND)
@@ -202,7 +199,7 @@ Value Repository::commit(const CallbackInfo &info) {
 		)
 	);
 
-	if (merging)
+	if (merging || picking)
 		check(env, git_repository_state_cleanup(repository));
 
 	handle::Object created;
@@ -338,26 +335,6 @@ Value Repository::merge(const CallbackInfo &info) {
 	check(env, git_merge(repository, heads, 1, &merge, &checkout));
 
 	handle::Index index = repositoryIndex(env, repository);
-	std::vector<std::string> conflicts;
 
-	if (git_index_has_conflicts(index.get())) {
-		handle::IndexConflictIterator iterator;
-		check(env, git_index_conflict_iterator_new(std::out_ptr(iterator), index.get()));
-
-		const git_index_entry *ancestor, *ours, *theirsEntry;
-
-		while (true) {
-			int status = git_index_conflict_next(&ancestor, &ours, &theirsEntry, iterator.get());
-
-			if (status == GIT_ITEROVER)
-				break;
-
-			check(env, status);
-
-			const git_index_entry *entry = ours ? ours : theirsEntry ? theirsEntry : ancestor;
-			conflicts.emplace_back(entry->path);
-		}
-	}
-
-	return mergeResult(env, "merge", conflicts);
+	return mergeResult(env, "merge", conflictPaths(env, index.get()));
 }

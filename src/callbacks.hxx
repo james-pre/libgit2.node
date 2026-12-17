@@ -2,34 +2,82 @@
 
 #include "common.hxx"
 
-/** Calls the JS callbacks of fetch, push and clone options from libgit2's remote callbacks. */
+#include <atomic>
+#include <functional>
+#include <future>
+
+/**
+ * Calls the JS callbacks of fetch, push and clone options from libgit2's remote callbacks, which run on a worker
+ * thread, by relaying each call to the JS thread.
+ */
 class RemoteCallbacks {
   public:
 	template <typename Options>
 	RemoteCallbacks(const Env &env, const Options &options)
-		: env(env), onCredentials(options.onCredentials), onProgress(options.onProgress),
-		  onSidebandProgress(options.onSidebandProgress) {
+		: RemoteCallbacks(env, options.onCredentials, options.onProgress, options.onSidebandProgress) {
 	}
+
+	RemoteCallbacks(
+		const Env &env,
+		const std::optional<Function> &onCredentials,
+		const std::optional<Function> &onProgress,
+		const std::optional<Function> &onSidebandProgress
+	);
 
 	RemoteCallbacks(const RemoteCallbacks &) = delete;
 	RemoteCallbacks &operator=(const RemoteCallbacks &) = delete;
 
+	/** Installs the callbacks; called on the worker thread. */
 	void apply(git_remote_callbacks &callbacks);
 
-	/** Rethrows what a callback threw, then checks `result`, then throws if the remote rejected a reference. */
-	void check(int result);
+	/** Waits until every queued call has run on the JS thread; called on the worker thread. */
+	void flush();
+
+	/** Stops relaying calls; called on the JS thread once the work is done. */
+	void release();
+
+	/** Throws what a JS callback threw, if one did. */
+	void rethrow();
+
+	/** Throws if the remote rejected any reference during a push. */
+	void checkRejections(const Env &env);
 
   private:
-	Env env;
-	std::optional<Function> onCredentials;
-	std::optional<Function> onProgress;
-	std::optional<Function> onSidebandProgress;
-	std::optional<Error> error;
+	struct Call {
+		std::function<void(Napi::Env)> function;
+		std::promise<void> *done;
+	};
+
+	static void runCall(Napi::Env env, Function, RemoteCallbacks *self, Call *call);
+
+	using Bridge = TypedThreadSafeFunction<RemoteCallbacks, Call, runCall>;
+
+	std::optional<Bridge> bridge;
+	FunctionReference onCredentials;
+	FunctionReference onProgress;
+	FunctionReference onSidebandProgress;
+
+	std::atomic<bool> failed = false;
+	std::optional<Reference<Value>> thrown;
+	std::optional<GitFailure> credentialFailure;
 	std::vector<std::string> rejections;
 
-	template <typename Callback> int guard(Callback &&callback);
+	/** Runs `function` on the JS thread and waits for it, returning false if it could not run. */
+	bool callBlocking(std::function<void(Napi::Env)> function);
 
-	int createCredential(git_credential **out, const char *url, const char *username, unsigned int allowed);
+	/** Queues `function` to run on the JS thread without waiting. */
+	void callNonBlocking(std::function<void(Napi::Env)> function);
+
+	/** Runs a JS callback on the JS thread, recording what it throws. */
+	void guard(const Napi::Env &env, const std::function<void()> &callback);
+
+	int createCredential(
+		const Napi::Env &env,
+		git_credential **out,
+		const std::string &url,
+		const std::optional<std::string> &username,
+		unsigned int allowed
+	);
 
 	static int credentials(
 		git_credential **out,

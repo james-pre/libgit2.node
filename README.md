@@ -2,7 +2,7 @@
 
 JavaScript bindings for [libgit2](https://libgit2.org).
 
-Every call is synchronous and returns plain objects, so the API reads like a scripted git session.
+Methods return plain objects. Local operations are synchronous and anything that uses the network or can take a long time (clone, fetch, push, blame and updating submodules) returns a promise and runs on another thread.
 
 ## Installation
 
@@ -37,14 +37,18 @@ console.log(repository.diff({ from: 'HEAD~1', to: 'HEAD' }).patch);
 
 Revisions accept anything `git rev-parse` does, such as `HEAD~2`, `v1.0^{tree}` or `HEAD:src/index.js`.
 
-Remote operations take callbacks for credentials and progress, which run synchronously during the call:
+Remote operations take callbacks for credentials and progress, which run on the JS thread while the transfer continues in the background:
 
 ```ts
-const clone = Repository.clone('https://example.com/repository.git', 'repository', {
+const clone = await Repository.clone('https://example.com/repository.git', 'repository', {
 	onCredentials: (url, username, allowed) => ({ type: 'userpass', username: 'user', password: process.env.TOKEN }),
 	onProgress: progress => console.log(`${progress.receivedObjects}/${progress.totalObjects}`),
 });
 ```
+
+Async work opens its own handle to the repository, so synchronous calls, and even `close()`, are safe while it runs.
+
+Beyond the basics, repositories support stashing, blame, rebasing, cherry-picking, submodules and worktrees.
 
 Errors from libgit2 carry a `code` such as `ENOTFOUND` and an `errorClass` such as `reference`.
 
@@ -54,7 +58,7 @@ The native addon builds with CMake and needs GCC 16 or newer, for C++26 reflecti
 
 ```sh
 git clone --recurse-submodules https://github.com/james-pre/libgit2.node
-sudo dnf install cmake gcc-c++ libgit2-devel pkgconf-pkg-config
+sudo dnf install cmake gcc-c++ libgit2_1.9-devel pkgconf-pkg-config
 npm install
 npm run build
 npm test

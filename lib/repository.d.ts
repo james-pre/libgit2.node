@@ -1,39 +1,57 @@
 import type {
+	BlameHunk,
 	Branch,
+	CherryPickResult,
 	Commit,
 	Diff,
 	MergeResult,
 	Reference,
 	Remote,
+	RebaseResult,
 	RepositoryState,
 	Signature,
+	StashEntry,
 	StatusEntry,
+	Submodule,
 	Tag,
 	TreeEntry,
+	Worktree,
 } from './data.js';
 import type {
 	AddOptions,
+	AddSubmoduleOptions,
+	AddWorktreeOptions,
+	ApplyStashOptions,
+	BlameOptions,
 	BranchesOptions,
 	CheckoutOptions,
+	CherryPickOptions,
 	CloneOptions,
 	CommitOptions,
+	ContinueRebaseOptions,
 	CreateBranchOptions,
 	DiffOptions,
 	FetchOptions,
 	InitOptions,
+	InitSubmoduleOptions,
 	LogOptions,
 	MergeOptions,
 	OpenOptions,
+	PruneWorktreeOptions,
 	PushOptions,
+	RebaseOptions,
 	RenameBranchOptions,
 	ResetOptions,
 	SetRemoteUrlOptions,
+	StashOptions,
 	StatusOptions,
 	TagOptions,
+	UpdateSubmoduleOptions,
 } from './options.js';
 
 /**
- * A git repository. Every method runs synchronously.
+ * A git repository.
+ * Methods that use the network or can take a long time return promises and run on another thread; the rest are synchronous.
  * Revisions are anything `git rev-parse` accepts, such as `HEAD~2`, `main`, `v1.0^{tree}` or `HEAD:path/to/file`.
  */
 export declare class Repository {
@@ -47,7 +65,7 @@ export declare class Repository {
 	 */
 	static init(path: string, options?: InitOptions): Repository;
 
-	static clone(url: string, path: string, options?: CloneOptions): Repository;
+	static clone(url: string, path: string, options?: CloneOptions): Promise<Repository>;
 
 	/**
 	 * Finds the repository containing `path`, returning the path of its git directory or null when there is none
@@ -82,6 +100,11 @@ export declare class Repository {
 	 * The operation in progress, such as a merge
 	 */
 	readonly state: RepositoryState;
+
+	/**
+	 * Whether this is a linked worktree of another repository
+	 */
+	readonly isWorktree: boolean;
 
 	/**
 	 * Frees the repository. Using it afterwards throws.
@@ -206,12 +229,12 @@ export declare class Repository {
 	/**
 	 * Fetches from a remote, which defaults to `origin`
 	 */
-	fetch(remote?: string, options?: FetchOptions): void;
+	fetch(remote?: string, options?: FetchOptions): Promise<void>;
 
 	/**
 	 * Pushes refspecs such as `refs/heads/main:refs/heads/main`, throwing if the remote rejects any of them
 	 */
-	push(remote: string, refspecs: string[], options?: PushOptions): void;
+	push(remote: string, refspecs: string[], options?: PushOptions): Promise<void>;
 
 	/**
 	 * Reads a configuration value from any level, returning null when it is not set
@@ -232,4 +255,101 @@ export declare class Repository {
 	 * The signature from `user.name` and `user.email`, or null when they are not configured
 	 */
 	defaultSignature(): Signature | null;
+
+	/**
+	 * Saves local changes to the stash and reverts them, returning the stash commit's id or null when there is nothing to stash
+	 */
+	stash(options?: StashOptions): string | null;
+
+	/**
+	 * Lists stashed changes, most recent first
+	 */
+	stashes(): StashEntry[];
+
+	/**
+	 * Applies a stash entry, which defaults to the most recent, keeping it in the stash
+	 */
+	applyStash(index?: number, options?: ApplyStashOptions): void;
+
+	/**
+	 * Applies a stash entry, which defaults to the most recent, and removes it from the stash
+	 */
+	popStash(index?: number, options?: ApplyStashOptions): void;
+
+	dropStash(index?: number): void;
+
+	/**
+	 * Finds the commit that last changed each line of a file
+	 */
+	blame(path: string, options?: BlameOptions): Promise<BlameHunk[]>;
+
+	/**
+	 * Replays the current branch's commits that are not in `upstream` on top of it, stopping at the first conflict
+	 */
+	rebase(upstream: string, options?: RebaseOptions): RebaseResult;
+
+	/**
+	 * Commits the resolved operation of a stopped rebase and replays the rest
+	 */
+	continueRebase(options?: ContinueRebaseOptions): RebaseResult;
+
+	/**
+	 * Abandons a rebase in progress, restoring the branch and working directory
+	 */
+	abortRebase(): void;
+
+	/**
+	 * Applies the changes of a commit to HEAD, committing them with the original author and message unless there are conflicts.
+	 * Conflicts are left in the index and working directory for `commit`.
+	 */
+	cherryPick(spec: string, options?: CherryPickOptions): CherryPickResult;
+
+	submodules(): Submodule[];
+
+	getSubmodule(name: string): Submodule | null;
+
+	/**
+	 * Clones a repository into `path` and adds it as a submodule, staging `.gitmodules` and the submodule
+	 */
+	addSubmodule(url: string, path: string, options?: AddSubmoduleOptions): Promise<Submodule>;
+
+	/**
+	 * Copies a submodule's URL from `.gitmodules` into the repository's configuration
+	 */
+	initSubmodule(name: string, options?: InitSubmoduleOptions): void;
+
+	/**
+	 * Updates a submodule's remote URL from `.gitmodules`
+	 */
+	syncSubmodule(name: string): void;
+
+	/**
+	 * Clones or fetches a submodule and checks out the commit recorded for it in the index
+	 */
+	updateSubmodule(name: string, options?: UpdateSubmoduleOptions): Promise<void>;
+
+	openSubmodule(name: string): Repository;
+
+	worktrees(): Worktree[];
+
+	getWorktree(name: string): Worktree | null;
+
+	/**
+	 * Creates a linked worktree at `path`
+	 */
+	addWorktree(name: string, path: string, options?: AddWorktreeOptions): Worktree;
+
+	lockWorktree(name: string, reason?: string): void;
+
+	/**
+	 * Unlocks a worktree, returning whether it was locked
+	 */
+	unlockWorktree(name: string): boolean;
+
+	/**
+	 * Removes a worktree's administrative files, which by default only works once its working directory is gone
+	 */
+	pruneWorktree(name: string, options?: PruneWorktreeOptions): void;
+
+	openWorktree(name: string): Repository;
 }
