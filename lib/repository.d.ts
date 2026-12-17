@@ -30,6 +30,7 @@ import type {
 	CommitOptions,
 	ContinueRebaseOptions,
 	CreateBranchOptions,
+	DeleteReferenceOptions,
 	DiffOptions,
 	FetchOptions,
 	InitOptions,
@@ -42,6 +43,7 @@ import type {
 	RebaseOptions,
 	RenameBranchOptions,
 	ResetOptions,
+	SetReferenceOptions,
 	SetRemoteUrlOptions,
 	StashOptions,
 	StatusOptions,
@@ -149,6 +151,18 @@ export declare class Repository {
 	 * Lists references, optionally only those matching `glob`, such as `refs/tags/*`
 	 */
 	references(glob?: string): Reference[];
+
+	/**
+	 * Creates or updates a reference by its full name to point to `target`, throwing `EMODIFIED` or `EEXISTS`
+	 * when `expect` does not match
+	 */
+	setReference(name: string, target: string, options?: SetReferenceOptions): Reference;
+
+	/**
+	 * Deletes a reference by its full name, returning whether it existed, and throwing `EMODIFIED` when `expect`
+	 * does not match
+	 */
+	deleteReference(name: string, options?: DeleteReferenceOptions): boolean;
 
 	branches(options?: BranchesOptions): Branch[];
 

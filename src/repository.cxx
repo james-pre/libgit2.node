@@ -50,6 +50,8 @@ void Repository::Init(const Napi::Env &env, Object &exports) {
 			InstanceMethod("head", &Repository::head),
 			InstanceMethod("getReference", &Repository::getReference),
 			InstanceMethod("references", &Repository::references),
+			InstanceMethod("setReference", &Repository::setReference),
+			InstanceMethod("deleteReference", &Repository::deleteReference),
 			InstanceMethod("branches", &Repository::branches),
 			InstanceMethod("createBranch", &Repository::createBranch),
 			InstanceMethod("deleteBranch", &Repository::deleteBranch),

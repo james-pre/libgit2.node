@@ -90,6 +90,24 @@ export interface PushOptions extends RemoteCallbacks {
 	expect?: Record<string, string | null>;
 }
 
+export interface SetReferenceOptions {
+	/**
+	 * The id the reference must currently have, or null if it must not exist yet
+	 */
+	expect?: string | null;
+	/**
+	 * The reflog message
+	 */
+	message?: string;
+}
+
+export interface DeleteReferenceOptions {
+	/**
+	 * The id the reference must currently have, or null if it must not exist
+	 */
+	expect?: string | null;
+}
+
 export interface LogOptions {
 	/**
 	 * Revisions to start from. Defaults to HEAD.

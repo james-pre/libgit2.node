@@ -59,6 +59,8 @@ class Repository final : public ObjectWrap<Repository> {
 	Napi::Value head(const CallbackInfo &info);
 	Napi::Value getReference(const CallbackInfo &info);
 	Napi::Value references(const CallbackInfo &info);
+	Napi::Value setReference(const CallbackInfo &info);
+	Napi::Value deleteReference(const CallbackInfo &info);
 	Napi::Value branches(const CallbackInfo &info);
 	Napi::Value createBranch(const CallbackInfo &info);
 	Napi::Value deleteBranch(const CallbackInfo &info);

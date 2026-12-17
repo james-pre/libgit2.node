@@ -45,6 +45,61 @@ suite('references', () => {
 	});
 });
 
+suite('reference updates', () => {
+	test('create, update and delete', () => {
+		const { path, repository } = createRepository();
+		const first = commitFiles(repository, { 'a.txt': 'a\n' }, 'First').id;
+		const second = commitFiles(repository, { 'b.txt': 'b\n' }, 'Second').id;
+
+		assert.deepEqual(repository.setReference('refs/wip/main', first, { message: 'Saved' }), {
+			name: 'refs/wip/main',
+			shorthand: 'wip/main',
+			type: 'direct',
+			target: first,
+			id: first,
+		});
+		assert.equal(git(path, 'rev-parse', 'refs/wip/main'), first);
+
+		repository.setReference('refs/wip/main', 'main');
+		assert.equal(git(path, 'rev-parse', 'refs/wip/main'), second);
+
+		assert.equal(repository.deleteReference('refs/wip/main'), true);
+		assert.equal(repository.deleteReference('refs/wip/main'), false);
+		assert.equal(repository.getReference('refs/wip/main'), null);
+	});
+
+	test('expected ids', () => {
+		const { repository } = createRepository();
+		const first = commitFiles(repository, { 'a.txt': 'a\n' }, 'First').id;
+		const second = commitFiles(repository, { 'b.txt': 'b\n' }, 'Second').id;
+
+		repository.setReference('refs/wip/main', first, { expect: null });
+		assert.throws(() => repository.setReference('refs/wip/main', second, { expect: null }), { code: 'EEXISTS' });
+		assert.throws(() => repository.setReference('refs/wip/main', second, { expect: second }), {
+			code: 'EMODIFIED',
+		});
+
+		repository.setReference('refs/wip/main', second, { expect: first });
+		assert.equal(repository.revparse('refs/wip/main'), second);
+
+		assert.throws(() => repository.deleteReference('refs/wip/main', { expect: first }), { code: 'EMODIFIED' });
+		assert.throws(() => repository.deleteReference('refs/wip/main', { expect: null }), { code: 'EMODIFIED' });
+		assert.equal(repository.deleteReference('refs/wip/main', { expect: second }), true);
+
+		assert.equal(repository.deleteReference('refs/wip/main', { expect: null }), false);
+		assert.throws(() => repository.deleteReference('refs/wip/main', { expect: second }), { code: 'EMODIFIED' });
+
+		assert.throws(() => repository.setReference('refs/wip/main', first, { expect: 'abc' }), {
+			name: 'TypeError',
+			message: "SetReferenceOptions.expect must be a full object id, got 'abc'",
+		});
+		assert.throws(() => repository.setReference('refs/wip/main', first, { expect: 5 }), {
+			name: 'TypeError',
+			message: 'SetReferenceOptions.expect must be an object id or null, got number',
+		});
+	});
+});
+
 suite('branches', () => {
 	test('create, list, rename and delete', () => {
 		const { path, repository } = createRepository();

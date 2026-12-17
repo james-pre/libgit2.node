@@ -2,6 +2,8 @@
 
 #include "js-data.hxx"
 
+#include <git2/sys/errors.h>
+
 struct BranchesOptions {
 	[[= s::enumeration(
 		s::choice("local", GIT_BRANCH_LOCAL),
@@ -22,6 +24,15 @@ struct TagOptions {
 	[[= s::string().optional()]] std::optional<std::string> message;
 	[[= s::object<SignatureInit>().optional()]] std::optional<SignatureInit> tagger;
 	[[= s::boolean().defaultTo(false)]] bool force;
+};
+
+struct SetReferenceOptions {
+	[[= ExpectedIdSchema()]] std::optional<git_oid> expect = std::nullopt;
+	[[= s::string().optional()]] std::optional<std::string> message;
+};
+
+struct DeleteReferenceOptions {
+	[[= ExpectedIdSchema()]] std::optional<git_oid> expect = std::nullopt;
 };
 
 static handle::Reference lookupBranch(const Env &env, git_repository *repository, const std::string &name) {
@@ -88,6 +99,70 @@ Value Repository::references(const CallbackInfo &info) {
 	}
 
 	return result;
+}
+
+Value Repository::setReference(const CallbackInfo &info) {
+	Napi::Env env = info.Env();
+	git_repository *repository = get(env);
+
+	std::string name = s::argument(info, 0, "name", s::string());
+	std::string target = s::argument(info, 1, "target", s::string());
+	SetReferenceOptions options = s::argument(info, 2, s::object<SetReferenceOptions>().orEmpty());
+
+	handle::Object object = resolveObject(env, repository, target, GIT_OBJECT_ANY);
+	const git_oid *id = git_object_id(object.get());
+	const char *message = options.message ? options.message->c_str() : nullptr;
+
+	handle::Reference reference;
+
+	if (!options.expect)
+		check(env, git_reference_create(std::out_ptr(reference), repository, name.c_str(), id, 1, message));
+	else if (git_oid_is_zero(&*options.expect))
+		check(env, git_reference_create(std::out_ptr(reference), repository, name.c_str(), id, 0, message));
+	else
+		check(
+			env,
+			git_reference_create_matching(
+				std::out_ptr(reference), repository, name.c_str(), id, 1, &*options.expect, message
+			)
+		);
+
+	return fromReference(env, reference.get());
+}
+
+[[noreturn]] static void throwModified(const Env &env, const std::string &name) {
+	git_error_set_str(GIT_ERROR_REFERENCE, ("reference '" + name + "' is not at the expected id").c_str());
+	check(env, GIT_EMODIFIED);
+	std::unreachable();
+}
+
+Value Repository::deleteReference(const CallbackInfo &info) {
+	Napi::Env env = info.Env();
+
+	std::string name = s::argument(info, 0, "name", s::string());
+	DeleteReferenceOptions options = s::argument(info, 1, s::object<DeleteReferenceOptions>().orEmpty());
+
+	handle::Reference reference;
+	int result = git_reference_lookup(std::out_ptr(reference), get(env), name.c_str());
+
+	if (result == GIT_ENOTFOUND) {
+		if (options.expect && !git_oid_is_zero(&*options.expect))
+			throwModified(env, name);
+
+		return Boolean::New(env, false);
+	}
+
+	check(env, result);
+
+	if (options.expect) {
+		const git_oid *current = git_reference_target(reference.get());
+
+		if (!current || !git_oid_equal(current, &*options.expect))
+			throwModified(env, name);
+	}
+
+	check(env, git_reference_delete(reference.get()));
+	return Boolean::New(env, true);
 }
 
 Value Repository::branches(const CallbackInfo &info) {
