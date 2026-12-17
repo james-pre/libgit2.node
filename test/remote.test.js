@@ -66,9 +66,9 @@ suite('local clone, fetch and push', () => {
 		return created;
 	}
 
-	test('clone', () => {
+	test('clone', async () => {
 		const upstream = upstreamRepository();
-		const clone = Repository.clone(upstream.path, join(temporaryDirectory(), 'clone'));
+		const clone = await Repository.clone(upstream.path, join(temporaryDirectory(), 'clone'));
 
 		assert.equal(clone.revparse('HEAD'), upstream.repository.revparse('HEAD'));
 		assert.equal(clone.head().name, 'refs/heads/main');
@@ -79,7 +79,7 @@ suite('local clone, fetch and push', () => {
 		);
 		assert.equal(clone.readBlob('HEAD:README.md').toString(), '# Upstream\n');
 
-		const bare = Repository.clone(upstream.path, join(temporaryDirectory(), 'bare'), {
+		const bare = await Repository.clone(upstream.path, join(temporaryDirectory(), 'bare'), {
 			bare: true,
 			branch: 'develop',
 		});
@@ -87,15 +87,15 @@ suite('local clone, fetch and push', () => {
 		assert.equal(bare.head().name, 'refs/heads/develop');
 	});
 
-	test('fetch', () => {
+	test('fetch', async () => {
 		const upstream = upstreamRepository();
-		const clone = Repository.clone(upstream.path, join(temporaryDirectory(), 'clone'));
+		const clone = await Repository.clone(upstream.path, join(temporaryDirectory(), 'clone'));
 
 		const update = commitFiles(upstream.repository, { 'new.txt': 'new\n' }, 'Update');
 		upstream.repository.createTag('v1');
 		upstream.repository.deleteBranch('develop');
 
-		clone.fetch('origin', { prune: true, tags: 'all' });
+		await clone.fetch('origin', { prune: true, tags: 'all' });
 
 		assert.equal(clone.revparse('origin/main'), update.id);
 		assert.equal(clone.revparse('main'), upstream.repository.revparse('HEAD~1'));
@@ -108,16 +108,52 @@ suite('local clone, fetch and push', () => {
 		assert.deepEqual(clone.merge('origin/main'), { type: 'fast-forward', conflicts: [] });
 		assert.equal(clone.revparse('HEAD'), update.id);
 
-		assert.throws(() => clone.fetch('missing'), { code: 'ENOTFOUND' });
-		assert.throws(() => clone.fetch('origin', { tags: 'some' }), { name: 'TypeError' });
+		await assert.rejects(clone.fetch('missing'), { code: 'ENOTFOUND' });
 	});
 
-	test('push', () => {
+	test('invalid options reject instead of throwing', async () => {
+		const upstream = upstreamRepository();
+		const clone = await Repository.clone(upstream.path, join(temporaryDirectory(), 'clone'));
+
+		const fetching = clone.fetch('origin', { tags: 'some' });
+		assert.ok(fetching instanceof Promise);
+		await assert.rejects(fetching, { name: 'TypeError', message: /^FetchOptions.tags must be one of/ });
+
+		await assert.rejects(Repository.clone(5), { name: 'TypeError', message: 'url must be a string, got number' });
+		await assert.rejects(clone.push('origin', 'refs/heads/main'), { name: 'TypeError' });
+	});
+
+	test('fetches on one repository can run together, alongside synchronous calls', async () => {
+		const upstream = upstreamRepository();
+		const clone = await Repository.clone(upstream.path, join(temporaryDirectory(), 'clone'));
+		const update = commitFiles(upstream.repository, { 'new.txt': 'new\n' }, 'Update');
+
+		const fetches = Promise.all([clone.fetch(), clone.fetch('origin', { refspecs: ['refs/heads/develop'] })]);
+		assert.equal(clone.head().name, 'refs/heads/main');
+		await fetches;
+
+		assert.equal(clone.revparse('origin/main'), update.id);
+	});
+
+	test('closing a repository does not affect its pending operations', async () => {
+		const upstream = upstreamRepository();
+		const clone = await Repository.clone(upstream.path, join(temporaryDirectory(), 'clone'));
+		const update = commitFiles(upstream.repository, { 'new.txt': 'new\n' }, 'Update');
+
+		const path = clone.path;
+		const fetching = clone.fetch();
+		clone.close();
+		await fetching;
+
+		assert.equal(new Repository(path).revparse('origin/main'), update.id);
+	});
+
+	test('push', async () => {
 		const upstream = upstreamRepository();
 		const bare = Repository.init(join(temporaryDirectory(), 'bare.git'), { bare: true });
 		upstream.repository.createRemote('origin', bare.path);
 
-		upstream.repository.push('origin', [
+		await upstream.repository.push('origin', [
 			'refs/heads/main:refs/heads/main',
 			'refs/heads/develop:refs/heads/develop',
 		]);
@@ -126,21 +162,21 @@ suite('local clone, fetch and push', () => {
 		assert.equal(git(bare.path, 'rev-parse', 'develop'), upstream.repository.revparse('develop'));
 	});
 
-	test('push refuses to overwrite commits that are not present locally', () => {
+	test('push refuses to overwrite commits that are not present locally', async () => {
 		const upstream = upstreamRepository();
 		const bare = Repository.init(join(temporaryDirectory(), 'bare.git'), { bare: true, initialHead: 'main' });
 		upstream.repository.createRemote('origin', bare.path);
-		upstream.repository.push('origin', ['refs/heads/main:refs/heads/main']);
+		await upstream.repository.push('origin', ['refs/heads/main:refs/heads/main']);
 
-		const other = Repository.clone(bare.path, join(temporaryDirectory(), 'other'));
+		const other = await Repository.clone(bare.path, join(temporaryDirectory(), 'other'));
 		other.setConfig('user.name', 'Other');
 		other.setConfig('user.email', 'other@example.com');
 		commitFiles(other, { 'other.txt': 'other\n' }, 'Other');
-		other.push('origin', ['refs/heads/main:refs/heads/main']);
+		await other.push('origin', ['refs/heads/main:refs/heads/main']);
 
 		commitFiles(upstream.repository, { 'diverged.txt': 'diverged\n' }, 'Diverged');
 
-		assert.throws(() => upstream.repository.push('origin', ['refs/heads/main:refs/heads/main']), {
+		await assert.rejects(upstream.repository.push('origin', ['refs/heads/main:refs/heads/main']), {
 			message: /not present locally/,
 		});
 		assert.equal(git(bare.path, 'rev-parse', 'main'), other.revparse('main'));
@@ -161,7 +197,7 @@ suite('HTTP remotes', () => {
 			const bare = Repository.init(join(root, name), { bare: true, initialHead: 'main' });
 			bare.setConfig('http.receivepack', true);
 			source.repository.createRemote(name, bare.path);
-			source.repository.push(name, ['refs/heads/main:refs/heads/main']);
+			await source.repository.push(name, ['refs/heads/main:refs/heads/main']);
 		}
 
 		const hook = join(root, 'rejecting.git', 'hooks', 'pre-receive');
@@ -177,15 +213,21 @@ suite('HTTP remotes', () => {
 		authenticated?.close();
 	});
 
-	test('clone reports progress', () => {
+	test('clone reports progress without blocking the event loop', async () => {
 		const progress = [];
 		const sideband = [];
+		let ticks = 0;
+		const ticker = setInterval(() => ticks++, 1);
 
-		const clone = Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
+		const cloning = Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
 			onProgress: update => progress.push(update),
 			onSidebandProgress: text => sideband.push(text),
 		});
+		await new Promise(resolve => setTimeout(resolve, 5));
+		const clone = await cloning;
+		clearInterval(ticker);
 
+		assert.ok(ticks > 0);
 		assert.equal(clone.revparse('HEAD'), source.repository.revparse('HEAD'));
 		assert.ok(progress.length > 0);
 		assert.equal(progress.at(-1).receivedObjects, progress.at(-1).totalObjects);
@@ -193,57 +235,58 @@ suite('HTTP remotes', () => {
 		assert.ok(sideband.every(text => typeof text == 'string'));
 	});
 
-	test('shallow clone', () => {
-		const clone = Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'), { depth: 1 });
+	test('shallow clone', async () => {
+		const clone = await Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
+			depth: 1,
+		});
 		assert.equal(clone.log().length, 1);
 	});
 
-	test('fetch and push', () => {
-		const clone = Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'));
+	test('fetch and push', async () => {
+		const clone = await Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'));
 		clone.setConfig('user.name', 'Clone');
 		clone.setConfig('user.email', 'clone@example.com');
 
 		const pushed = commitFiles(clone, { 'pushed.txt': 'pushed\n' }, 'Pushed');
-		clone.push('origin', ['refs/heads/main:refs/heads/main']);
+		await clone.push('origin', ['refs/heads/main:refs/heads/main']);
 		assert.equal(git(join(root, 'upstream.git'), 'rev-parse', 'main'), pushed.id);
 
-		const other = Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'other'));
+		const other = await Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'other'));
 		assert.equal(other.revparse('origin/main'), pushed.id);
 
 		clone.reset('HEAD~1', { mode: 'hard' });
-		clone.fetch();
+		await clone.fetch();
 		assert.equal(clone.revparse('origin/main'), pushed.id);
 	});
 
-	test('push throws when the remote rejects a reference', () => {
-		const clone = Repository.clone(`${open.url}/rejecting.git`, join(temporaryDirectory(), 'clone'));
+	test('push rejects when the remote rejects a reference', async () => {
+		const clone = await Repository.clone(`${open.url}/rejecting.git`, join(temporaryDirectory(), 'clone'));
 		clone.setConfig('user.name', 'Clone');
 		clone.setConfig('user.email', 'clone@example.com');
 		commitFiles(clone, { 'rejected.txt': 'rejected\n' }, 'Rejected');
 
-		assert.throws(() => clone.push('origin', ['refs/heads/main:refs/heads/main']), {
+		await assert.rejects(clone.push('origin', ['refs/heads/main:refs/heads/main']), {
 			message: 'The remote rejected refs/heads/main (pre-receive hook declined)',
 		});
 	});
 
-	test('errors thrown by callbacks propagate unchanged', () => {
+	test('errors thrown by callbacks propagate unchanged', async () => {
 		const thrown = new Error('Stop the transfer');
 
-		assert.throws(
-			() =>
-				Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
-					onProgress() {
-						throw thrown;
-					},
-				}),
+		await assert.rejects(
+			Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
+				onProgress() {
+					throw thrown;
+				},
+			}),
 			error => error === thrown
 		);
 	});
 
-	test('credentials are retried until accepted', () => {
+	test('credentials are retried until accepted', async () => {
 		const calls = [];
 
-		const clone = Repository.clone(`${authenticated.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
+		const clone = await Repository.clone(`${authenticated.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
 			onCredentials(...args) {
 				calls.push(args);
 				return { type: 'userpass', username: 'user', password: calls.length < 2 ? 'wrong' : 'secret' };
@@ -256,46 +299,63 @@ suite('HTTP remotes', () => {
 		assert.ok(calls[0][2].includes('userpass'));
 	});
 
-	test('authentication fails when the callback gives up', () => {
+	test('synchronous calls work from callbacks during a transfer', async () => {
+		const clone = await Repository.clone(`${open.url}/upstream.git`, join(temporaryDirectory(), 'clone'));
+		clone.createRemote('authenticated', `${authenticated.url}/upstream.git`);
+		const heads = [];
+
+		await clone.fetch('authenticated', {
+			onCredentials() {
+				heads.push(clone.head().shorthand);
+				return { type: 'userpass', username: 'user', password: 'secret' };
+			},
+		});
+
+		assert.deepEqual(heads, ['main']);
+		assert.equal(clone.revparse('authenticated/main'), clone.revparse('origin/main'));
+	});
+
+	test('authentication fails when the callback gives up', async () => {
 		let calls = 0;
 
-		assert.throws(() =>
+		await assert.rejects(
 			Repository.clone(`${authenticated.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
 				onCredentials: () => (++calls < 3 ? { type: 'userpass', username: 'user', password: 'wrong' } : null),
 			})
 		);
 		assert.equal(calls, 3);
 
-		assert.throws(() => Repository.clone(`${authenticated.url}/upstream.git`, join(temporaryDirectory(), 'clone')));
+		await assert.rejects(
+			Repository.clone(`${authenticated.url}/upstream.git`, join(temporaryDirectory(), 'clone'))
+		);
 	});
 
-	test('errors thrown by the credentials callback propagate', () => {
+	test('errors thrown by the credentials callback propagate', async () => {
 		const thrown = new Error('No credentials here');
 
-		assert.throws(
-			() =>
-				Repository.clone(`${authenticated.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
-					onCredentials() {
-						throw thrown;
-					},
-				}),
+		await assert.rejects(
+			Repository.clone(`${authenticated.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
+				onCredentials() {
+					throw thrown;
+				},
+			}),
 			error => error === thrown
 		);
 	});
 
-	test('invalid credentials are rejected', () => {
+	test('invalid credentials are rejected', async () => {
 		const clone = onCredentials =>
 			Repository.clone(`${authenticated.url}/upstream.git`, join(temporaryDirectory(), 'clone'), {
 				onCredentials,
 			});
 
-		assert.throws(() => clone(() => ({ type: 'userpass', username: 'user' })), {
-			name: 'TypeError',
-			message: "Credential.password is required for 'userpass' credentials",
-		});
-		assert.throws(() => clone(() => ({ type: 'token' })), {
-			name: 'TypeError',
-			message: /^Credential.type must be one of/,
-		});
+		await assert.rejects(
+			clone(() => ({ type: 'userpass', username: 'user' })),
+			{ name: 'TypeError', message: "Credential.password is required for 'userpass' credentials" }
+		);
+		await assert.rejects(
+			clone(() => ({ type: 'token' })),
+			{ name: 'TypeError', message: /^Credential.type must be one of/ }
+		);
 	});
 });

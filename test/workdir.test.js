@@ -67,6 +67,25 @@ suite('status', () => {
 		assert.deepEqual(statusOf(repository)['debug.log'], ['new', null]);
 	});
 
+	test('sees changes other processes make to the index', () => {
+		const { path, repository } = createRepository();
+		commitFiles(repository, { 'a.txt': 'a\n' });
+
+		writeFile(path, 'b.txt', 'b\n');
+		git(path, 'add', 'b.txt');
+
+		const commit = repository.commit({ message: 'Staged elsewhere' });
+		assert.deepEqual(
+			repository.getTree(commit.tree).map(entry => entry.name),
+			['a.txt', 'b.txt']
+		);
+
+		writeFile(path, 'c.txt', 'c\n');
+		git(path, 'add', 'c.txt');
+		repository.add(['a.txt']);
+		assert.equal(git(path, 'diff', '--cached', '--name-only'), 'c.txt');
+	});
+
 	test('unstage', () => {
 		const { path, repository } = createRepository();
 
