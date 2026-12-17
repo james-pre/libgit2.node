@@ -33,6 +33,28 @@ Value Repository::getCommit(const CallbackInfo &info) {
 	return fromCommit(env, reinterpret_cast<git_commit *>(commit.get()));
 }
 
+Value Repository::isAncestor(const CallbackInfo &info) {
+	Napi::Env env = info.Env();
+	git_repository *repository = get(env);
+
+	std::string ancestor = s::argument(info, 0, "ancestor", s::string());
+	std::string descendant = s::argument(info, 1, "descendant", s::string());
+
+	handle::Object ancestorCommit = resolveObject(env, repository, ancestor, GIT_OBJECT_COMMIT);
+	handle::Object descendantCommit = resolveObject(env, repository, descendant, GIT_OBJECT_COMMIT);
+
+	const git_oid *ancestorId = git_object_id(ancestorCommit.get());
+	const git_oid *descendantId = git_object_id(descendantCommit.get());
+
+	if (git_oid_equal(ancestorId, descendantId))
+		return Boolean::New(env, true);
+
+	int result = git_graph_descendant_of(repository, descendantId, ancestorId);
+	check(env, result);
+
+	return Boolean::New(env, result == 1);
+}
+
 Value Repository::log(const CallbackInfo &info) {
 	Napi::Env env = info.Env();
 	git_repository *repository = get(env);

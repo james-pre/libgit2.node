@@ -44,6 +44,7 @@ void Repository::Init(const Napi::Env &env, Object &exports) {
 			InstanceMethod("revparse", &Repository::revparse),
 			InstanceMethod("getCommit", &Repository::getCommit),
 			InstanceMethod("log", &Repository::log),
+			InstanceMethod("isAncestor", &Repository::isAncestor),
 			InstanceMethod("getTree", &Repository::getTree),
 			InstanceMethod("readBlob", &Repository::readBlob),
 

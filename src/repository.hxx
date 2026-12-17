@@ -53,6 +53,7 @@ class Repository final : public ObjectWrap<Repository> {
 	Napi::Value revparse(const CallbackInfo &info);
 	Napi::Value getCommit(const CallbackInfo &info);
 	Napi::Value log(const CallbackInfo &info);
+	Napi::Value isAncestor(const CallbackInfo &info);
 	Napi::Value getTree(const CallbackInfo &info);
 	Napi::Value readBlob(const CallbackInfo &info);
 

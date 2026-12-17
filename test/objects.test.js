@@ -186,4 +186,20 @@ suite('objects', () => {
 		const { repository } = createRepository();
 		assert.deepEqual(repository.log(), []);
 	});
+
+	test('isAncestor', () => {
+		const { repository } = createRepository();
+		const first = commitFiles(repository, { 'a.txt': 'a\n' }, 'First').id;
+		repository.createBranch('side');
+		const second = commitFiles(repository, { 'b.txt': 'b\n' }, 'Second').id;
+		repository.checkout('side');
+		const side = commitFiles(repository, { 'c.txt': 'c\n' }, 'Side').id;
+
+		assert.equal(repository.isAncestor(first, second), true);
+		assert.equal(repository.isAncestor(second, first), false);
+		assert.equal(repository.isAncestor(first, first), true);
+		assert.equal(repository.isAncestor('main', side), false);
+		assert.equal(repository.isAncestor('main~1', 'side'), true);
+		assert.throws(() => repository.isAncestor('missing', 'main'), { code: 'ENOTFOUND' });
+	});
 });

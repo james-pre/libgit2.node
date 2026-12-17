@@ -128,6 +128,11 @@ export declare class Repository {
 	log(options?: LogOptions): Commit[];
 
 	/**
+	 * Whether `ancestor` is reachable from `descendant`, counting a commit as its own ancestor
+	 */
+	isAncestor(ancestor: string, descendant: string): boolean;
+
+	/**
 	 * Lists the entries of a tree, such as `HEAD^{tree}` or `HEAD:src`
 	 */
 	getTree(spec: string): TreeEntry[];
