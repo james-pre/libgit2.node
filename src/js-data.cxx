@@ -203,7 +203,7 @@ Object fromBranch(const Env &env, git_reference *reference) {
 	handle::Reference upstream;
 	int status = git_branch_upstream(std::out_ptr(upstream), reference);
 
-	if (status == GIT_ENOTFOUND) {
+	if (status == GIT_ENOTFOUND || status == GIT_EINVALIDSPEC) {
 		result.Set("upstream", env.Null());
 		return result;
 	}

@@ -154,6 +154,23 @@ suite('branches', () => {
 		repository.setUpstream('main', null);
 		assert.equal(repository.branches()[0].upstream, null);
 	});
+
+	test('branches whose upstream remote is a URL have no upstream', () => {
+		const { repository } = createRepository();
+		commitFiles(repository, { 'a.txt': 'a\n' });
+		repository.createBranch('other');
+
+		repository.setConfig('branch.other.remote', 'https://example.com/fork.git');
+		repository.setConfig('branch.other.merge', 'refs/heads/other');
+
+		assert.deepEqual(
+			repository.branches().map(branch => [branch.shorthand, branch.upstream]),
+			[
+				['main', null],
+				['other', null],
+			]
+		);
+	});
 });
 
 suite('tags', () => {
