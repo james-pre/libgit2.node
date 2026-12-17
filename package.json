@@ -40,7 +40,7 @@
 		"format:check": "prettier --check .",
 		"format": "prettier --write .",
 		"lint": "tsc --noEmit && eslint lib",
-		"test": "echo 'No tests yet'",
+		"test": "node --test --import ./test/setup.js 'test/*.test.js'",
 		"build": "bash ./scripts/build.sh",
 		"prepublishOnly": "bash ./scripts/build.sh"
 	},
