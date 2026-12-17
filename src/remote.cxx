@@ -25,6 +25,7 @@ struct FetchOptions {
 };
 
 struct PushOptions {
+	[[= s::record(ExpectedIdSchema()).optional()]] std::optional<Expectations> expect;
 	[[= s::function().optional()]] std::optional<Function> onCredentials;
 	[[= s::function().optional()]] std::optional<Function> onProgress;
 	[[= s::function().optional()]] std::optional<Function> onSidebandProgress;
@@ -160,6 +161,17 @@ Value Repository::push(const CallbackInfo &info) {
 
 		auto callbacks = std::make_unique<RemoteCallbacks>(env, options);
 		RemoteCallbacks *bridge = callbacks.get();
+
+		if (options.expect) {
+			for (const auto &[reference, expected] : *options.expect) {
+				if (!reference.starts_with("refs/"))
+					throw TypeError::New(
+						env, "PushOptions.expect keys must be full reference names, got '" + reference + "'"
+					);
+			}
+
+			bridge->expect(std::move(*options.expect));
+		}
 
 		return GitTask::start(
 			env,

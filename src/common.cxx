@@ -185,3 +185,20 @@ std::string prettifyMessage(const Env &env, const std::string &message) {
 
 	return result;
 }
+
+git_oid ExpectedIdSchema::parseValue(const Value &value, const s::ParseContext &context) const {
+	git_oid id{};
+
+	if (value.IsNull())
+		return id;
+
+	if (!value.IsString())
+		s::failExpected(value, context, "an object id or null");
+
+	std::string text = value.As<String>().Utf8Value();
+
+	if (text.size() != GIT_OID_SHA1_HEXSIZE || git_oid_fromstr(&id, text.c_str()) < 0)
+		s::fail(value.Env(), context, "must be a full object id, got '" + text + "'");
+
+	return id;
+}

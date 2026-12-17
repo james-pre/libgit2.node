@@ -82,7 +82,13 @@ export interface FetchOptions extends RemoteCallbacks {
 	depth?: number;
 }
 
-export type PushOptions = RemoteCallbacks;
+export interface PushOptions extends RemoteCallbacks {
+	/**
+	 * Expected ids of remote references by full name, where null means the reference must not exist.
+	 * The whole push is rejected before anything is sent if any listed reference is elsewhere.
+	 */
+	expect?: Record<string, string | null>;
+}
 
 export interface LogOptions {
 	/**

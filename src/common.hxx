@@ -5,6 +5,7 @@
 #include <napi-schema.hxx>
 
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -129,3 +130,12 @@ handle::Object resolveObject(const Env &env, git_repository *repository, const s
 
 /** Formats a commit or tag message like `git commit`, throwing if it is empty. */
 std::string prettifyMessage(const Env &env, const std::string &message);
+
+/** Parses a full object id, or null as the zero id for a reference that must not exist. */
+class ExpectedIdSchema : public s::Schema<ExpectedIdSchema, git_oid> {
+  public:
+	git_oid parseValue(const Value &value, const s::ParseContext &context) const;
+};
+
+/** Expected ids of references by full name, where a zero id means the reference must not exist. */
+using Expectations = std::map<std::string, git_oid>;

@@ -111,9 +111,16 @@ void RemoteCallbacks::guard(const Napi::Env &env, const std::function<void()> &c
 	failed = true;
 }
 
+void RemoteCallbacks::expect(Expectations expectations) {
+	this->expectations = std::move(expectations);
+}
+
 void RemoteCallbacks::apply(git_remote_callbacks &callbacks) {
 	callbacks.payload = this;
 	callbacks.push_update_reference = pushUpdateReference;
+
+	if (!expectations.empty())
+		callbacks.push_negotiation = pushNegotiation;
 
 	if (!onCredentials.IsEmpty())
 		callbacks.credentials = credentials;
@@ -146,12 +153,21 @@ void RemoteCallbacks::checkRejections(const Env &env) {
 	if (rejections.empty())
 		return;
 
-	std::string message = "The remote rejected";
+	std::string message = "Rejected";
+	Array list = Array::New(env, rejections.size());
 
-	for (std::size_t i = 0; i < rejections.size(); i++)
-		message += (i ? ", " : " ") + rejections[i];
+	for (std::size_t i = 0; i < rejections.size(); i++) {
+		message += (i ? ", " : " ") + rejections[i].reference + " (" + rejections[i].reason + ")";
 
-	throw Error::New(env, message);
+		Object rejection = Object::New(env);
+		rejection.Set("reference", rejections[i].reference);
+		rejection.Set("reason", rejections[i].reason);
+		list.Set(i, rejection);
+	}
+
+	Error error = Error::New(env, message);
+	error.Set("rejections", list);
+	throw error;
 }
 
 int RemoteCallbacks::createCredential(
@@ -303,7 +319,20 @@ int RemoteCallbacks::pushUpdateReference(const char *name, const char *status, v
 	RemoteCallbacks *self = static_cast<RemoteCallbacks *>(payload);
 
 	if (status)
-		self->rejections.push_back(std::string(name) + " (" + status + ")");
+		self->rejections.push_back({name, status});
 
 	return 0;
+}
+
+int RemoteCallbacks::pushNegotiation(const git_push_update **updates, std::size_t length, void *payload) {
+	RemoteCallbacks *self = static_cast<RemoteCallbacks *>(payload);
+
+	for (std::size_t i = 0; i < length; i++) {
+		auto expected = self->expectations.find(updates[i]->dst_refname);
+
+		if (expected != self->expectations.end() && !git_oid_equal(&expected->second, &updates[i]->src))
+			self->rejections.push_back({expected->first, "stale info"});
+	}
+
+	return self->rejections.empty() ? 0 : GIT_EUSER;
 }

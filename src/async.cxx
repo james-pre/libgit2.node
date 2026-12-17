@@ -51,11 +51,11 @@ void GitTask::OnOK() {
 		if (callbacks)
 			callbacks->rethrow();
 
-		if (failure)
-			throw createError(env, *failure);
-
 		if (callbacks)
 			callbacks->checkRejections(env);
+
+		if (failure)
+			throw createError(env, *failure);
 
 		deferred.Resolve(resolve(env));
 	} catch (const Error &error) {

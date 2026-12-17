@@ -181,6 +181,60 @@ suite('local clone, fetch and push', () => {
 		});
 		assert.equal(git(bare.path, 'rev-parse', 'main'), other.revparse('main'));
 	});
+
+	test('push with expected remote ids', async () => {
+		const upstream = upstreamRepository();
+		const bare = Repository.init(join(temporaryDirectory(), 'bare.git'), { bare: true, initialHead: 'main' });
+		upstream.repository.createRemote('origin', bare.path);
+		const { repository } = upstream;
+		const first = repository.revparse('main');
+
+		await repository.push('origin', ['+refs/heads/main:refs/wip/main'], { expect: { 'refs/wip/main': null } });
+		assert.equal(git(bare.path, 'rev-parse', 'refs/wip/main'), first);
+
+		const second = commitFiles(repository, { 'second.txt': 'second\n' }, 'Second').id;
+
+		const stale = await repository
+			.push('origin', ['+refs/heads/main:refs/wip/main'], { expect: { 'refs/wip/main': null } })
+			.catch(error => error);
+		assert.equal(stale.message, 'Rejected refs/wip/main (stale info)');
+		assert.deepEqual(stale.rejections, [{ reference: 'refs/wip/main', reason: 'stale info' }]);
+
+		await assert.rejects(
+			repository.push('origin', ['+refs/heads/main:refs/wip/main', 'refs/heads/main:refs/heads/main'], {
+				expect: { 'refs/wip/main': second },
+			}),
+			{ rejections: [{ reference: 'refs/wip/main', reason: 'stale info' }] }
+		);
+		assert.equal(git(bare.path, 'rev-parse', 'refs/wip/main'), first);
+		assert.throws(() => git(bare.path, 'rev-parse', '--verify', '--quiet', 'refs/heads/main'));
+
+		await repository.push('origin', ['+refs/heads/main:refs/wip/main'], { expect: { 'refs/wip/main': first } });
+		assert.equal(git(bare.path, 'rev-parse', 'refs/wip/main'), second);
+
+		await assert.rejects(repository.push('origin', [':refs/wip/main'], { expect: { 'refs/wip/main': first } }), {
+			message: 'Rejected refs/wip/main (stale info)',
+		});
+		await repository.push('origin', [':refs/wip/main'], { expect: { 'refs/wip/main': second } });
+		assert.throws(() => git(bare.path, 'rev-parse', '--verify', '--quiet', 'refs/wip/main'));
+	});
+
+	test('push rejects invalid expectations', async () => {
+		const upstream = upstreamRepository();
+
+		await assert.rejects(upstream.repository.push('origin', [], { expect: { main: null } }), {
+			name: 'TypeError',
+			message: "PushOptions.expect keys must be full reference names, got 'main'",
+		});
+		await assert.rejects(upstream.repository.push('origin', [], { expect: { 'refs/wip/main': 'abc' } }), {
+			name: 'TypeError',
+			message: `PushOptions.expect["refs/wip/main"] must be a full object id, got 'abc'`,
+		});
+		await assert.rejects(upstream.repository.push('origin', [], { expect: ['refs/wip/main'] }), {
+			name: 'TypeError',
+			message: 'PushOptions.expect must be an object, got array',
+		});
+	});
 });
 
 suite('HTTP remotes', () => {
@@ -266,7 +320,8 @@ suite('HTTP remotes', () => {
 		commitFiles(clone, { 'rejected.txt': 'rejected\n' }, 'Rejected');
 
 		await assert.rejects(clone.push('origin', ['refs/heads/main:refs/heads/main']), {
-			message: 'The remote rejected refs/heads/main (pre-receive hook declined)',
+			message: 'Rejected refs/heads/main (pre-receive hook declined)',
+			rejections: [{ reference: 'refs/heads/main', reason: 'pre-receive hook declined' }],
 		});
 	});
 

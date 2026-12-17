@@ -232,7 +232,8 @@ export declare class Repository {
 	fetch(remote?: string, options?: FetchOptions): Promise<void>;
 
 	/**
-	 * Pushes refspecs such as `refs/heads/main:refs/heads/main`, throwing if the remote rejects any of them
+	 * Pushes refspecs such as `refs/heads/main:refs/heads/main`, rejecting with a `PushError` if any reference is
+	 * rejected
 	 */
 	push(remote: string, refspecs: string[], options?: PushOptions): Promise<void>;
 

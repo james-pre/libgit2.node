@@ -28,6 +28,9 @@ class RemoteCallbacks {
 	RemoteCallbacks(const RemoteCallbacks &) = delete;
 	RemoteCallbacks &operator=(const RemoteCallbacks &) = delete;
 
+	/** Rejects a push before it starts unless each reference in `expectations` is at its expected id on the remote. */
+	void expect(Expectations expectations);
+
 	/** Installs the callbacks; called on the worker thread. */
 	void apply(git_remote_callbacks &callbacks);
 
@@ -40,7 +43,7 @@ class RemoteCallbacks {
 	/** Throws what a JS callback threw, if one did. */
 	void rethrow();
 
-	/** Throws if the remote rejected any reference during a push. */
+	/** Throws if any reference was rejected during a push. */
 	void checkRejections(const Env &env);
 
   private:
@@ -49,6 +52,11 @@ class RemoteCallbacks {
 		std::mutex mutex;
 		std::condition_variable condition;
 		bool done = false;
+	};
+
+	struct Rejection {
+		std::string reference;
+		std::string reason;
 	};
 
 	struct Call {
@@ -68,7 +76,8 @@ class RemoteCallbacks {
 	std::atomic<bool> failed = false;
 	std::optional<Reference<Value>> thrown;
 	std::optional<GitFailure> credentialFailure;
-	std::vector<std::string> rejections;
+	Expectations expectations;
+	std::vector<Rejection> rejections;
 
 	/** Runs `function` on the JS thread and waits for it, returning false if it could not run. */
 	bool callBlocking(std::function<void(Napi::Env)> function);
@@ -97,4 +106,5 @@ class RemoteCallbacks {
 	static int transferProgress(const git_indexer_progress *progress, void *payload);
 	static int sidebandProgress(const char *text, int length, void *payload);
 	static int pushUpdateReference(const char *name, const char *status, void *payload);
+	static int pushNegotiation(const git_push_update **updates, std::size_t length, void *payload);
 };

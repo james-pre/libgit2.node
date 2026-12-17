@@ -48,6 +48,14 @@ const clone = await Repository.clone('https://example.com/repository.git', 'repo
 
 Async work opens its own handle to the repository, so synchronous calls, and even `close()`, are safe while it runs.
 
+Pushes can require remote references to be at an expected id first, like `git push --force-with-lease`, where `null` means the reference must not exist:
+
+```ts
+await repository.push('origin', ['+refs/heads/main:refs/wip/main'], { expect: { 'refs/wip/main': null } });
+```
+
+Rejected pushes reject with an error whose `rejections` list each reference and the reason.
+
 Beyond the basics, repositories support stashing, blame, rebasing, cherry-picking, submodules and worktrees.
 
 Errors from libgit2 carry a `code` such as `ENOTFOUND` and an `errorClass` such as `reference`.

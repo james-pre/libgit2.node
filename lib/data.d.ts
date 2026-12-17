@@ -321,6 +321,21 @@ export type ErrorCode =
 	| 'ENOTSUPPORTED'
 	| 'EREADONLY';
 
+export interface PushRejection {
+	reference: string;
+	/**
+	 * The remote's reason, or `stale info` when the reference was not at the id in `PushOptions.expect`
+	 */
+	reason: string;
+}
+
+/**
+ * The shape of errors thrown when a push rejects references
+ */
+export interface PushError extends Error {
+	rejections: PushRejection[];
+}
+
 /**
  * The shape of errors thrown for libgit2 failures
  */
