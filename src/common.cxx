@@ -1,16 +1,144 @@
 #include "common.hxx"
 
+std::vector<std::string> OwnedStrarray::strings() const {
+	std::vector<std::string> result;
+	result.reserve(value.count);
+
+	for (std::size_t i = 0; i < value.count; i++)
+		result.emplace_back(value.strings[i]);
+
+	return result;
+}
+
+StringArray::StringArray(std::vector<std::string> strings) : strings(std::move(strings)) {
+	pointers.reserve(this->strings.size());
+
+	for (std::string &string : this->strings)
+		pointers.push_back(string.data());
+
+	array.strings = pointers.data();
+	array.count = pointers.size();
+}
+
+static std::string_view errorCode(int result) {
+	switch (result) {
+		case GIT_ENOTFOUND: return "ENOTFOUND";
+		case GIT_EEXISTS: return "EEXISTS";
+		case GIT_EAMBIGUOUS: return "EAMBIGUOUS";
+		case GIT_EBUFS: return "EBUFS";
+		case GIT_EUSER: return "EUSER";
+		case GIT_EBAREREPO: return "EBAREREPO";
+		case GIT_EUNBORNBRANCH: return "EUNBORNBRANCH";
+		case GIT_EUNMERGED: return "EUNMERGED";
+		case GIT_ENONFASTFORWARD: return "ENONFASTFORWARD";
+		case GIT_EINVALIDSPEC: return "EINVALIDSPEC";
+		case GIT_ECONFLICT: return "ECONFLICT";
+		case GIT_ELOCKED: return "ELOCKED";
+		case GIT_EMODIFIED: return "EMODIFIED";
+		case GIT_EAUTH: return "EAUTH";
+		case GIT_ECERTIFICATE: return "ECERTIFICATE";
+		case GIT_EAPPLIED: return "EAPPLIED";
+		case GIT_EPEEL: return "EPEEL";
+		case GIT_EEOF: return "EEOF";
+		case GIT_EINVALID: return "EINVALID";
+		case GIT_EUNCOMMITTED: return "EUNCOMMITTED";
+		case GIT_EDIRECTORY: return "EDIRECTORY";
+		case GIT_EMERGECONFLICT: return "EMERGECONFLICT";
+		case GIT_PASSTHROUGH: return "PASSTHROUGH";
+		case GIT_EMISMATCH: return "EMISMATCH";
+		case GIT_EINDEXDIRTY: return "EINDEXDIRTY";
+		case GIT_EAPPLYFAIL: return "EAPPLYFAIL";
+		case GIT_EOWNER: return "EOWNER";
+		case GIT_EUNCHANGED: return "EUNCHANGED";
+		case GIT_ENOTSUPPORTED: return "ENOTSUPPORTED";
+		case GIT_EREADONLY: return "EREADONLY";
+		default: return "ERROR";
+	}
+}
+
+static std::string_view errorClass(int klass) {
+	switch (klass) {
+		case GIT_ERROR_NOMEMORY: return "nomemory";
+		case GIT_ERROR_OS: return "os";
+		case GIT_ERROR_INVALID: return "invalid";
+		case GIT_ERROR_REFERENCE: return "reference";
+		case GIT_ERROR_ZLIB: return "zlib";
+		case GIT_ERROR_REPOSITORY: return "repository";
+		case GIT_ERROR_CONFIG: return "config";
+		case GIT_ERROR_REGEX: return "regex";
+		case GIT_ERROR_ODB: return "odb";
+		case GIT_ERROR_INDEX: return "index";
+		case GIT_ERROR_OBJECT: return "object";
+		case GIT_ERROR_NET: return "net";
+		case GIT_ERROR_TAG: return "tag";
+		case GIT_ERROR_TREE: return "tree";
+		case GIT_ERROR_INDEXER: return "indexer";
+		case GIT_ERROR_SSL: return "ssl";
+		case GIT_ERROR_SUBMODULE: return "submodule";
+		case GIT_ERROR_THREAD: return "thread";
+		case GIT_ERROR_STASH: return "stash";
+		case GIT_ERROR_CHECKOUT: return "checkout";
+		case GIT_ERROR_FETCHHEAD: return "fetchhead";
+		case GIT_ERROR_MERGE: return "merge";
+		case GIT_ERROR_SSH: return "ssh";
+		case GIT_ERROR_FILTER: return "filter";
+		case GIT_ERROR_REVERT: return "revert";
+		case GIT_ERROR_CALLBACK: return "callback";
+		case GIT_ERROR_CHERRYPICK: return "cherrypick";
+		case GIT_ERROR_DESCRIBE: return "describe";
+		case GIT_ERROR_REBASE: return "rebase";
+		case GIT_ERROR_FILESYSTEM: return "filesystem";
+		case GIT_ERROR_PATCH: return "patch";
+		case GIT_ERROR_WORKTREE: return "worktree";
+		case GIT_ERROR_SHA: return "sha";
+		case GIT_ERROR_HTTP: return "http";
+		case GIT_ERROR_INTERNAL: return "internal";
+		case GIT_ERROR_GRAFTS: return "grafts";
+		default: return "none";
+	}
+}
+
 void check(const Env &env, int result) {
 	if (result >= 0)
 		return;
 
 	const git_error *last = git_error_last();
 
-	Error error = Error::New(env, last && last->message ? last->message : "Unknown libgit2 error");
-	error.Set("code", Number::New(env, result));
+	bool hasMessage = last && last->message && *last->message;
 
-	if (last)
-		error.Set("errorClass", Number::New(env, last->klass));
+	Error error = Error::New(env, hasMessage ? last->message : "libgit2 failed with " + std::to_string(result));
+	error.Set("code", String::New(env, std::string(errorCode(result))));
+	error.Set("errorClass", String::New(env, std::string(errorClass(last ? last->klass : GIT_ERROR_NONE))));
 
 	throw error;
+}
+
+std::string oidString(const git_oid *oid) {
+	char hex[GIT_OID_MAX_HEXSIZE + 1];
+	git_oid_tostr(hex, sizeof(hex), oid);
+	return hex;
+}
+
+handle::Object resolveObject(const Env &env, git_repository *repository, const std::string &spec, git_object_t type) {
+	handle::Object object;
+	check(env, git_revparse_single(std::out_ptr(object), repository, spec.c_str()));
+
+	if (type == GIT_OBJECT_ANY)
+		return object;
+
+	handle::Object peeled;
+	check(env, git_object_peel(std::out_ptr(peeled), object.get(), type));
+	return peeled;
+}
+
+std::string prettifyMessage(const Env &env, const std::string &message) {
+	Buf prettified;
+	check(env, git_message_prettify(&prettified.value, message.c_str(), 0, '#'));
+
+	std::string result = prettified.string();
+
+	if (result.empty())
+		throw Error::New(env, "Message is empty");
+
+	return result;
 }

@@ -1,4 +1,5 @@
 #include "common.hxx"
+#include "repository.hxx"
 
 static Value Version(const CallbackInfo &args) {
 	Env env = args.Env();
@@ -41,6 +42,8 @@ Object Init(Env env, Object exports) {
 
 	exports.Set("version", Function::New(env, Version));
 	exports.Set("features", Function::New(env, Features));
+
+	Repository::Init(env, exports);
 
 	return exports;
 }

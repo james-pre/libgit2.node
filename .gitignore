@@ -8,6 +8,7 @@ tmp
 !.vscode
 !.gitignore
 !.gitmodules
+!.prettierignore
 !.clang-format
 *.tsbuildinfo
 *.node
