@@ -3,8 +3,9 @@
 #include "common.hxx"
 
 #include <atomic>
+#include <condition_variable>
 #include <functional>
-#include <future>
+#include <mutex>
 
 /**
  * Calls the JS callbacks of fetch, push and clone options from libgit2's remote callbacks, which run on a worker
@@ -43,9 +44,16 @@ class RemoteCallbacks {
 	void checkRejections(const Env &env);
 
   private:
+	/** Lets a worker thread wait until its call has run on the JS thread. */
+	struct Completion {
+		std::mutex mutex;
+		std::condition_variable condition;
+		bool done = false;
+	};
+
 	struct Call {
 		std::function<void(Napi::Env)> function;
-		std::promise<void> *done;
+		Completion *completion;
 	};
 
 	static void runCall(Napi::Env env, Function, RemoteCallbacks *self, Call *call);

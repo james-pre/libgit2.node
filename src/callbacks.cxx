@@ -57,8 +57,11 @@ void RemoteCallbacks::runCall(Napi::Env env, Function, RemoteCallbacks *, Call *
 	if (env)
 		call->function(env);
 
-	if (call->done)
-		call->done->set_value();
+	if (call->completion) {
+		std::lock_guard lock(call->completion->mutex);
+		call->completion->done = true;
+		call->completion->condition.notify_one();
+	}
 
 	delete call;
 }
@@ -67,16 +70,16 @@ bool RemoteCallbacks::callBlocking(std::function<void(Napi::Env)> function) {
 	if (!bridge)
 		return false;
 
-	std::promise<void> done;
-	std::future<void> finished = done.get_future();
-	Call *call = new Call{std::move(function), &done};
+	Completion completion;
+	Call *call = new Call{std::move(function), &completion};
 
 	if (bridge->BlockingCall(call) != napi_ok) {
 		delete call;
 		return false;
 	}
 
-	finished.wait();
+	std::unique_lock lock(completion.mutex);
+	completion.condition.wait(lock, [&] { return completion.done; });
 	return true;
 }
 
