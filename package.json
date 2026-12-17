@@ -1,6 +1,6 @@
 {
 	"name": "libgit2.node",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "JavaScript bindings for libgit2",
 	"author": "James Prevett <jp@jamespre.dev> (https://jamespre.dev)",
 	"repository": {
